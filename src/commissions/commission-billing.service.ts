@@ -3,8 +3,8 @@ import { Cron } from '@nestjs/schedule';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuthorizaClient } from './authoriza.client';
 import { periodKeyOf } from './commissions.service';
+import { CommissionSchemeSource } from './commission-scheme.source';
 
-const BILLING_THRESHOLD = 12000; // umbral minimo para emitir factura acumulada (COP)
 const PAYDAY = 1;                 // dia de pago (equivalente al resto de CycloNet)
 const DUE_DAYS_AFTER_PAYDAY = 7;  // vencimiento = payday + 7 (como Authoriza)
 
@@ -15,6 +15,7 @@ export class CommissionBillingService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly authoriza: AuthorizaClient,
+    private readonly schemes: CommissionSchemeSource,
   ) {}
 
   /**
@@ -49,6 +50,8 @@ export class CommissionBillingService {
    */
   async runCutoff(now: Date = new Date()) {
     const invoicedPeriodKey = periodKeyOf(now);
+    // Umbral minimo para emitir la factura acumulada: el del esquema del mes del corte (Authoriza).
+    const threshold = await this.schemes.billingThreshold(invoicedPeriodKey, periodKeyOf());
 
     // Agrupar cargos devengados por ofertante
     const accrued = await this.prisma.commissionCharge.findMany({
@@ -67,9 +70,9 @@ export class CommissionBillingService {
 
     for (const [providerId, charges] of byProvider) {
       const total = charges.reduce((sum, c) => sum + c.commissionAmount, 0);
-      if (total < BILLING_THRESHOLD) {
+      if (total < threshold) {
         skipped++;
-        this.logger.log(`Ofertante ${providerId}: acumulado ${total} < ${BILLING_THRESHOLD}, rueda al proximo mes`);
+        this.logger.log(`Ofertante ${providerId}: acumulado ${total} < ${threshold}, rueda al proximo mes`);
         continue;
       }
 
