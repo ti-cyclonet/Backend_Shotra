@@ -54,11 +54,11 @@ async function main() {
   }
 
   // ═══════ REGLAS DE COMISIÓN ═══════
-  // Modelo actual: tasa fija por plan (FREE 10%, PRO 5%), rango 0..∞,
+  // Modelo actual: tasa fija por plan (BASE 10%, PRO 5%), rango 0..∞,
   // sin minFee (0) y tope maxFee $50.000 por contrato.
   // Para escalar a rangos por monto, agregar más filas con min/maxAmount.
   const commissionRules = [
-    { planKey: 'FREE', minAmount: 0, maxAmount: null, ratePercent: 10, minFee: 0, maxFee: 50000, priority: 0 },
+    { planKey: 'BASE', minAmount: 0, maxAmount: null, ratePercent: 10, minFee: 0, maxFee: 50000, priority: 0 },
     { planKey: 'PRO', minAmount: 0, maxAmount: null, ratePercent: 5, minFee: 0, maxFee: 50000, priority: 0 },
   ];
 

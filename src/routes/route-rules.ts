@@ -13,9 +13,14 @@ export function fitsPackage(requestSize: PackageSize | null | undefined, routeMa
   return PACKAGE_RANK[requestSize || 'SMALL'] <= PACKAGE_RANK[routeMax];
 }
 
-/** Rutas activas a la vez según el plan del ofertante (deriva del rol en Authoriza). */
-export function activeRouteLimit(plan: string | null | undefined): number {
-  return plan === 'PRO' ? 3 : 1;
+/**
+ * Rutas activas a la vez. Igual para todos: el acceso base incluye toda la
+ * app y los paquetes solo suman beneficios, nunca recortan funciones.
+ */
+export const ACTIVE_ROUTE_LIMIT = 3;
+
+export function activeRouteLimit(_plan?: string | null): number {
+  return ACTIVE_ROUTE_LIMIT;
 }
 
 /**

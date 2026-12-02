@@ -29,8 +29,9 @@ export class ProfilesService {
   }
 
   async findOrCreateProfile(userId: string, email: string, rol?: string, avatarFromAuthoriza?: string) {
-    // Derivar el plan del rol de Authoriza: adminShotra=PRO, userShotra=FREE
-    const planFromRole = rol === 'adminShotra' ? 'PRO' : 'FREE';
+    // Derivar el plan del rol de Authoriza: adminShotra=PRO (paquete de beneficios),
+    // userShotra=BASE (acceso base sin paquete: toda la app, comisión estándar)
+    const planFromRole = rol === 'adminShotra' ? 'PRO' : 'BASE';
 
     // El avatar VIVE en Authoriza (identidad central). Se consulta el VIGENTE:
     // el claim `image` del token se congela al iniciar sesión, y usarlo

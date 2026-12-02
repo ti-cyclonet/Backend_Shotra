@@ -274,7 +274,7 @@ export class ContractsService {
         where: { id: contract.providerId },
         select: { id: true, plan: true },
       });
-      const planKey: PlanKey = provider?.plan === 'PRO' ? 'PRO' : 'FREE';
+      const planKey: PlanKey = provider?.plan === 'PRO' ? 'PRO' : 'BASE';
       await this.commissions.accrueForContract({
         contractId: contract.id,
         providerId: contract.providerId,

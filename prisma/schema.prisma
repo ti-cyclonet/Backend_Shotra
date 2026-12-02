@@ -33,8 +33,9 @@ model UserProfile {
   isAvailable     Boolean  @default(false) // "Listo para ganar" (online/activo)
 
   // Plan del ofertante en el ecosistema (deriva del rol de Authoriza).
-  // 'FREE' (userShotra) | 'PRO' (adminShotra). Define la tasa de comisión.
-  plan            String   @default("FREE")
+  // 'BASE' (userShotra, acceso base sin paquete) | 'PRO' (adminShotra, paquete
+  // de beneficios). Define la tasa de comisión; no limita funciones.
+  plan            String   @default("BASE")
 
   // Facturación de comisiones (contrato dedicado en Authoriza, creado lazy)
   authorizaCommissionContractId String? // id del contrato de comisiones en Authoriza
@@ -490,14 +491,15 @@ enum PaymentMethod {
 }
 
 // ─── Reglas de comisión (config escalable: por plan y por rango de monto) ──────
-// Hoy: 1 fila FREE (10%) + 1 fila PRO (5%), rango 0..∞.
+// Hoy: 1 fila BASE (10%) + 1 fila PRO (5%), rango 0..∞. Copia de respaldo del
+// esquema que se configura en Authoriza (Configuración → Comisiones).
 // Mañana: agregar filas con rangos de monto sin cambiar el motor de cálculo.
 model CommissionRule {
   id          String   @id @default(uuid())
-  planKey     String   // 'FREE' | 'PRO'
+  planKey     String   // 'BASE' | 'PRO'
   minAmount   Float    @default(0)      // monto minimo del servicio (agreedPrice) al que aplica
   maxAmount   Float?                    // null = sin tope superior
-  ratePercent Float                     // ej. 10 (FREE), 5 (PRO)
+  ratePercent Float                     // ej. 10 (BASE), 5 (PRO)
   minFee      Float    @default(0)      // comision minima por contrato (0 = sin piso)
   maxFee      Float?                    // tope de comision por contrato
   priority    Int      @default(0)      // desempate cuando varias reglas aplican
