@@ -29,7 +29,7 @@ const MISS_CACHE_MS = 60 * 1000;
 /**
  * Comisión con los tramos de un plan: tasa × monto, con piso y tope, nunca
  * mayor que el monto. Sin tramo aplicable, la tasa de respaldo de siempre
- * (FREE 10 %, PRO 5 %).
+ * (BASE 10 %, PRO 5 %).
  */
 export function computeCommission(tiers: SchemeTier[], planKey: string, grossAmount: number) {
   const tier = tiers
