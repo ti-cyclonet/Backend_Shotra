@@ -2,7 +2,8 @@ import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { CommissionSchemeSource, computeCommission } from './commission-scheme.source';
 
-export type PlanKey = 'FREE' | 'PRO';
+/** BASE = acceso base sin paquete (no hay paquete gratuito); PRO = paquete de beneficios. */
+export type PlanKey = 'BASE' | 'PRO';
 
 export interface CommissionCalcResult {
   ratePercent: number;

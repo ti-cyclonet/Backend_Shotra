@@ -95,11 +95,15 @@ Authoriza no responde. Valores iniciales:
 
 | Plan | Tasa | minFee | maxFee (tope por contrato) |
 |------|------|--------|-----------------------------|
-| FREE | 10%  | 0      | $50.000                     |
+| BASE | 10%  | 0      | $50.000                     |
 | PRO  | 5%   | 0      | $50.000                     |
 
 - Base de cálculo: `agreedPrice` (precio de la propuesta aceptada).
-- El plan del ofertante se deriva del rol de Authoriza: `adminShotra` = PRO, `userShotra` = FREE
+- **No hay paquete gratuito.** Al registrarse, Authoriza da el rol `userShotra` sin contrato:
+  el ofertante usa toda la app y paga la comisión **BASE** desde el primer servicio.
+  **PRO** es un paquete que *suma* beneficios (comisión reducida, visibilidad); nunca
+  habilita ni recorta funciones. Las rutas activas a la vez son 3 para todos.
+- El plan del ofertante se deriva del rol de Authoriza: `adminShotra` = PRO, `userShotra` = BASE
   (se sincroniza en `UserProfile.plan` al consultar el perfil).
 - Modelo escalable: hoy 1 tramo por plan (rango 0..∞). Para tasas por rango de
   monto, se agregan tramos al esquema en Authoriza. El motor de cálculo
@@ -177,7 +181,7 @@ COMPLETED  -> aquí (y solo aquí) se devenga la comisión
 ## Checklist de despliegue de comisiones
 
 1. **Shotra**: túnel arriba → `npx prisma migrate dev` + `npx prisma db seed`
-   (crea reglas de comisión FREE/PRO).
+   (crea reglas de comisión BASE/PRO).
 2. **Authoriza**: re-ejecutar el seed de paquetes SHOTRA para crear
    `SHOTRA COMISIONES`.
 3. Copiar el id de ese paquete a `AUTHORIZA_SHOTRA_COMMISSION_PACKAGE_ID` en el

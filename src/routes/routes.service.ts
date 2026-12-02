@@ -47,9 +47,7 @@ export class RoutesService {
     });
     if (active >= limit) {
       throw new BadRequestException(
-        limit === 1
-          ? 'Ya tienes una ruta activa. Ciérrala o cancélala para publicar otra (con el plan PRO puedes tener 3).'
-          : `Ya tienes ${active} rutas activas, el máximo de tu plan.`,
+        `Ya tienes ${active} rutas activas, el máximo permitido. Cierra o cancela una para publicar otra.`,
       );
     }
 
