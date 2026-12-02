@@ -83,7 +83,15 @@ SHOTRA cobra una **comisión de intermediación al ofertante** por cada servicio
 completado. El solicitante paga gratis (no depende de plan). El ofertante recibe
 el valor convenido **menos** la comisión.
 
-### Reglas de comisión (`CommissionRule`)
+### Reglas de comisión (configuradas en Authoriza)
+
+Las tasas, topes y el umbral de facturación los configura el administrador en
+**Authoriza → Configuración → Comisiones**, por periodo (mes). Shotra lee el
+esquema vigente del mes en que se completa el servicio
+(`GET /api/commission-schemes/internal/active?application=SHOTRA&period=YYYY-MM`,
+con `x-internal-key`) y lo guarda en caché 10 minutos. Del mes en curso copia los
+tramos a la tabla local `commission_rules`, que solo es el **respaldo** si
+Authoriza no responde. Valores iniciales:
 
 | Plan | Tasa | minFee | maxFee (tope por contrato) |
 |------|------|--------|-----------------------------|
@@ -93,9 +101,9 @@ el valor convenido **menos** la comisión.
 - Base de cálculo: `agreedPrice` (precio de la propuesta aceptada).
 - El plan del ofertante se deriva del rol de Authoriza: `adminShotra` = PRO, `userShotra` = FREE
   (se sincroniza en `UserProfile.plan` al consultar el perfil).
-- Modelo escalable: hoy 1 regla por plan (rango 0..∞). Para tasas por rango de
-  monto, agregar más filas `CommissionRule` con `minAmount`/`maxAmount`. El motor
-  de cálculo no cambia.
+- Modelo escalable: hoy 1 tramo por plan (rango 0..∞). Para tasas por rango de
+  monto, se agregan tramos al esquema en Authoriza. El motor de cálculo
+  (`computeCommission` en `src/commissions/commission-scheme.source.ts`) no cambia.
 
 ### Devengo y facturación mensual acumulada
 
@@ -118,7 +126,7 @@ Impago a payDay+20 -> Authoriza cancela el contrato y suspende al ofertante.
 Conciliación (polling cada 2h a GET /api/invoices/:id): Paid -> charges PAID
 ```
 
-- **Umbral de facturación**: `$12.000` acumulados.
+- **Umbral de facturación**: el del esquema del mes del corte en Authoriza (`$12.000` al inicio; `$12.000` también si Authoriza no responde).
 - **Contrato de comisiones**: se crea *lazy* en Authoriza (paquete `SHOTRA COMISIONES`,
   `isBillable: true`, `MONTHLY`, `payday: 1`) la primera vez que un ofertante
   supera el umbral. Se guarda su id en `UserProfile.authorizaCommissionContractId`.

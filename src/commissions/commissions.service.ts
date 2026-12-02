@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { CommissionSchemeSource, computeCommission } from './commission-scheme.source';
 
 export type PlanKey = 'FREE' | 'PRO';
 
@@ -18,39 +19,18 @@ export function periodKeyOf(date: Date = new Date()): string {
 export class CommissionsService {
   private readonly logger = new Logger(CommissionsService.name);
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly schemes: CommissionSchemeSource,
+  ) {}
 
   /**
-   * Calcula la comisión para un servicio segun el plan del ofertante y el monto.
-   * Busca la regla aplicable (planKey + rango de monto) y aplica tope maxFee/minFee.
-   * Si no hay regla configurada, usa un fallback conservador (FREE 10%).
+   * Calcula la comisión de un servicio según el plan del ofertante, el monto
+   * y el esquema del periodo en Authoriza (con respaldo local si no responde).
    */
-  async calculate(planKey: PlanKey, grossAmount: number): Promise<CommissionCalcResult> {
-    const rule = await this.prisma.commissionRule.findFirst({
-      where: {
-        planKey,
-        active: true,
-        minAmount: { lte: grossAmount },
-        OR: [{ maxAmount: null }, { maxAmount: { gte: grossAmount } }],
-      },
-      orderBy: [{ priority: 'desc' }, { minAmount: 'desc' }],
-    });
-
-    const ratePercent = rule?.ratePercent ?? (planKey === 'PRO' ? 5 : 10);
-    const minFee = rule?.minFee ?? 0;
-    const maxFee = rule?.maxFee ?? null;
-
-    let commissionAmount = Math.round((grossAmount * ratePercent) / 100);
-    if (minFee > 0 && commissionAmount < minFee) commissionAmount = minFee;
-    if (maxFee != null && commissionAmount > maxFee) commissionAmount = maxFee;
-    // La comision nunca puede exceder el monto del servicio
-    if (commissionAmount > grossAmount) commissionAmount = grossAmount;
-
-    return {
-      ratePercent,
-      commissionAmount,
-      netAmount: Math.max(0, grossAmount - commissionAmount),
-    };
+  async calculate(planKey: PlanKey, grossAmount: number, period: string = periodKeyOf()): Promise<CommissionCalcResult> {
+    const tiers = await this.schemes.tiers(period, periodKeyOf());
+    return computeCommission(tiers, planKey, grossAmount);
   }
 
   /**
@@ -72,8 +52,9 @@ export class CommissionsService {
       return existing;
     }
 
-    const calc = await this.calculate(params.planKey, params.grossAmount);
+    // El esquema que aplica es el del mes en que se completó el servicio.
     const periodKey = periodKeyOf(params.completedAt ?? new Date());
+    const calc = await this.calculate(params.planKey, params.grossAmount, periodKey);
 
     const charge = await this.prisma.commissionCharge.create({
       data: {
@@ -130,10 +111,10 @@ export class CommissionsService {
 
     return {
       currentPeriodKey: periodKeyOf(),
-      accruedTotal,   // pendiente de facturar (se acumula hasta $12.000)
+      accruedTotal,   // pendiente de facturar (se acumula hasta el umbral del esquema)
       invoicedTotal,  // facturado, pendiente de pago
       paidTotal,      // ya pagado
-      billingThreshold: 12000,
+      billingThreshold: await this.schemes.billingThreshold(periodKeyOf(), periodKeyOf()),
       charges: charges.map((c) => ({
         id: c.id,
         contractId: c.contractId,
