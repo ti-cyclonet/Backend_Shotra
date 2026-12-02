@@ -8,6 +8,7 @@ import { Injectable, Logger } from '@nestjs/common';
  *  - POST /api/contracts            crea un contrato
  *  - POST /api/invoices             crea una factura
  *  - GET  /api/invoices/:id         estado de factura
+ *  - GET  /api/commission-schemes/internal/active   esquema de comisión vigente
  */
 @Injectable()
 export class AuthorizaClient {
@@ -67,6 +68,15 @@ export class AuthorizaClient {
     status?: string; // ej. 'Issued'
   }): Promise<any> {
     return this.request('POST', '/invoices', input);
+  }
+
+  /**
+   * Esquema de comisión vigente de una app en un mes ('YYYY-MM'), configurado
+   * por el administrador en Authoriza (Configuración → Comisiones).
+   */
+  async getActiveCommissionScheme(application: string, period: string): Promise<any> {
+    const q = new URLSearchParams({ application, period }).toString();
+    return this.request('GET', `/commission-schemes/internal/active?${q}`);
   }
 
   /** Consulta una factura por id (para conciliar el estado de pago). */
