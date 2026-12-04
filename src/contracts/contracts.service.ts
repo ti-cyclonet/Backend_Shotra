@@ -270,11 +270,8 @@ export class ContractsService {
     completedAt: Date,
   ) {
     try {
-      const provider = await this.prisma.userProfile.findUnique({
-        where: { id: contract.providerId },
-        select: { id: true, plan: true },
-      });
-      const planKey: PlanKey = provider?.plan === 'PRO' ? 'PRO' : 'BASE';
+      // Sin planes: la misma tarifa para todos los ofertantes.
+      const planKey: PlanKey = 'BASE';
       await this.commissions.accrueForContract({
         contractId: contract.id,
         providerId: contract.providerId,

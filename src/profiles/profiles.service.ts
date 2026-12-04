@@ -29,9 +29,9 @@ export class ProfilesService {
   }
 
   async findOrCreateProfile(userId: string, email: string, rol?: string, avatarFromAuthoriza?: string) {
-    // Derivar el plan del rol de Authoriza: adminShotra=PRO (paquete de beneficios),
-    // userShotra=BASE (acceso base sin paquete: toda la app, comisión estándar)
-    const planFromRole = rol === 'adminShotra' ? 'PRO' : 'BASE';
+    // Shotra no tiene planes: todos usan la app completa con la misma
+    // comisión. El campo queda en BASE (perfiles antiguos con PRO se corrigen).
+    const planFromRole = 'BASE';
 
     // El avatar VIVE en Authoriza (identidad central). Se consulta el VIGENTE:
     // el claim `image` del token se congela al iniciar sesión, y usarlo
@@ -104,7 +104,7 @@ export class ProfilesService {
     } else {
       // Sincronizar con Authoriza: plan (según rol vigente) y avatar centralizado.
       const patch: any = {};
-      if (rol && profile.plan !== planFromRole) patch.plan = planFromRole;
+      if (profile.plan !== planFromRole) patch.plan = planFromRole;
       if (authorizaAvatar && profile.avatarUrl !== authorizaAvatar) patch.avatarUrl = authorizaAvatar;
       if (Object.keys(patch).length > 0) {
         profile = await this.prisma.userProfile.update({

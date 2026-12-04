@@ -93,19 +93,18 @@ con `x-internal-key`) y lo guarda en caché 10 minutos. Del mes en curso copia l
 tramos a la tabla local `commission_rules`, que solo es el **respaldo** si
 Authoriza no responde. Valores iniciales:
 
-| Plan | Tasa | minFee | maxFee (tope por contrato) |
-|------|------|--------|-----------------------------|
-| BASE | 10%  | 0      | $50.000                     |
-| PRO  | 5%   | 0      | $50.000                     |
+| Tramo | Tasa | minFee | maxFee (tope por contrato) |
+|-------|------|--------|-----------------------------|
+| BASE  | 10%  | 0      | $50.000                     |
 
 - Base de cálculo: `agreedPrice` (precio de la propuesta aceptada).
-- **No hay paquete gratuito.** Al registrarse, Authoriza da el rol `userShotra` sin contrato:
-  el ofertante usa toda la app y paga la comisión **BASE** desde el primer servicio.
-  **PRO** es un paquete que *suma* beneficios (comisión reducida, visibilidad); nunca
-  habilita ni recorta funciones. Las rutas activas a la vez son 3 para todos.
-- El plan del ofertante se deriva del rol de Authoriza: `adminShotra` = PRO, `userShotra` = BASE
-  (se sincroniza en `UserProfile.plan` al consultar el perfil).
-- Modelo escalable: hoy 1 tramo por plan (rango 0..∞). Para tasas por rango de
+- **Sin planes.** Todos los ofertantes usan la app completa y pagan la misma
+  comisión desde el primer servicio. SHOTRA FREE y SHOTRA PRO están retirados
+  (Authoriza canceló los contratos PRO). `UserProfile.plan` queda siempre en `BASE`.
+- **Contrato de uso.** Al registrarse (o activar Shotra con una cuenta CycloNet),
+  Authoriza crea el contrato de uso del ofertante (paquete `SHOTRA COMISIONES`,
+  valor 0, mensual, día de pago 1) con el rol `userShotra` ligado a él.
+- Modelo escalable: hoy 1 tramo (rango 0..∞). Para tasas por rango de
   monto, se agregan tramos al esquema en Authoriza. El motor de cálculo
   (`computeCommission` en `src/commissions/commission-scheme.source.ts`) no cambia.
 
@@ -119,21 +118,28 @@ Contrato COMPLETED (ambas partes confirman)
    -> CommissionCharge { status: ACCRUED, periodKey: 'YYYY-MM' }
         │  (se acumula)
         ▼
-Corte mensual (día 1 del próximo mes − 5 días, ~día 26)
-   -> por ofertante: suma de cargos ACCRUED del periodo
-        ├─ total >= $12.000  -> factura acumulada en Authoriza + charges INVOICED
-        └─ total <  $12.000  -> se difiere al siguiente mes (sigue ACCRUED)
+Corte (desde el día 1 del próximo mes − 5 días, ~día 26, hora de Colombia)
+   -> por ofertante: suma de TODOS sus cargos ACCRUED
+        ├─ total >= mínimo  -> UNA factura en Authoriza, ligada a su contrato de uso
+        │                      + charges INVOICED (se paga en FactoNet)
+        └─ total <  mínimo  -> sigue acumulando para el mes siguiente
         ▼
-Authoriza gestiona el ciclo de vida (payDay=1, vence +7, mora, suspensión).
-Impago a payDay+20 -> Authoriza cancela el contrato y suspende al ofertante.
+Authoriza gestiona el ciclo de vida (payDay=1, vence +7, recordatorios).
+Impago: payDay+15 suspende el contrato de uso; payDay+20 lo cancela y
+desactiva el rol userShotra (el ofertante pierde el acceso; adminInvoices
+sigue activo para poder pagar en FactoNet).
         ▼
 Conciliación (polling cada 2h a GET /api/invoices/:id): Paid -> charges PAID
 ```
 
 - **Umbral de facturación**: el del esquema del mes del corte en Authoriza (`$12.000` al inicio; `$12.000` también si Authoriza no responde).
-- **Contrato de comisiones**: se crea *lazy* en Authoriza (paquete `SHOTRA COMISIONES`,
-  `isBillable: true`, `MONTHLY`, `payday: 1`) la primera vez que un ofertante
-  supera el umbral. Se guarda su id en `UserProfile.authorizaCommissionContractId`.
+- **Contrato de uso**: Shotra lo pide en el corte (`POST /api/auth/internal/usage-contract`,
+  con `x-internal-key`; si faltara, Authoriza lo crea) y guarda su id en
+  `UserProfile.authorizaCommissionContractId`. El paquete es `isBillable: false`
+  para que Authoriza no le genere facturas propias.
+- **Sin doble factura**: los cargos se reservan (`invoicedPeriodKey`) antes de
+  llamar a Authoriza y se liberan si la factura no se creó. Corre a diario a las
+  6:00 (Colombia) desde el día de corte; una factura por ofertante y mes.
 - **Webhook**: aún no existe en FactoNet/Authoriza. Se usa polling; cuando el
   webhook exista, reemplaza a `reconcilePayments` sin tocar el resto.
 
@@ -174,19 +180,17 @@ COMPLETED  -> aquí (y solo aquí) se devenga la comisión
 | `DATABASE_URL` | Postgres staging vía túnel (puerto 5433) |
 | `AUTHORIZA_API_URL` | Base de Authoriza (ej. `http://localhost:3000`); las rutas cuelgan de `/api` |
 | `AUTHORIZA_JWT_SECRET` | Misma clave que Authoriza para validar los JWT del ecosistema |
-| `AUTHORIZA_SHOTRA_COMMISSION_PACKAGE_ID` | Id del paquete `SHOTRA COMISIONES` en Authoriza (para crear el contrato de comisiones) |
+| `INTERNAL_API_KEY` | Clave compartida para las llamadas a Authoriza (`x-internal-key`) |
 
 ---
 
 ## Checklist de despliegue de comisiones
 
-1. **Shotra**: túnel arriba → `npx prisma migrate dev` + `npx prisma db seed`
-   (crea reglas de comisión BASE/PRO).
-2. **Authoriza**: re-ejecutar el seed de paquetes SHOTRA para crear
-   `SHOTRA COMISIONES`.
-3. Copiar el id de ese paquete a `AUTHORIZA_SHOTRA_COMMISSION_PACKAGE_ID` en el
-   `.env` de Shotra.
-4. Reiniciar el backend de Shotra.
+1. **Authoriza** primero: al arrancar, sus seeds dejan `SHOTRA COMISIONES` como
+   contrato de uso, crean el contrato de cada ofertante existente y cancelan
+   los SHOTRA PRO.
+2. **Shotra**: `prisma migrate deploy` (deja los perfiles en BASE) y reiniciar.
+   `AUTHORIZA_SHOTRA_COMMISSION_PACKAGE_ID` ya no se usa.
 
 ---
 

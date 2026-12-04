@@ -29,14 +29,14 @@ const MISS_CACHE_MS = 60 * 1000;
 /**
  * Comisión con los tramos de un plan: tasa × monto, con piso y tope, nunca
  * mayor que el monto. Sin tramo aplicable, la tasa de respaldo de siempre
- * (BASE 10 %, PRO 5 %).
+ * (10 %).
  */
 export function computeCommission(tiers: SchemeTier[], planKey: string, grossAmount: number) {
   const tier = tiers
     .filter((t) => t.planKey === planKey && grossAmount >= t.minAmount && (t.maxAmount == null || grossAmount <= t.maxAmount))
     .sort((a, b) => b.priority - a.priority || b.minAmount - a.minAmount)[0];
 
-  const ratePercent = tier?.ratePercent ?? (planKey === 'PRO' ? 5 : 10);
+  const ratePercent = tier?.ratePercent ?? 10;
   let commissionAmount = Math.round((grossAmount * ratePercent) / 100);
   if (tier && tier.minFee > 0 && commissionAmount < tier.minFee) commissionAmount = tier.minFee;
   if (tier?.maxFee != null && commissionAmount > tier.maxFee) commissionAmount = tier.maxFee;

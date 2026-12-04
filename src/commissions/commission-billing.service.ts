@@ -2,12 +2,25 @@ import { Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuthorizaClient } from './authoriza.client';
-import { periodKeyOf } from './commissions.service';
 import { CommissionSchemeSource } from './commission-scheme.source';
+import { bogotaPeriod, cutoffDate, inBillingWindow, invoiceDates, periodStartDate } from './billing-calendar';
 
-const PAYDAY = 1;                 // dia de pago (equivalente al resto de CycloNet)
-const DUE_DAYS_AFTER_PAYDAY = 7;  // vencimiento = payday + 7 (como Authoriza)
-
+/**
+ * Facturación de las comisiones acumuladas (misma lógica que Magenta).
+ *
+ * Las comisiones se acumulan (ACCRUED) y no se factura por servicio. Desde el
+ * día de corte (5 días antes del día de pago, hora de Colombia) y hasta fin de
+ * mes, a cada ofertante cuyo acumulado supere el mínimo del esquema se le
+ * emite UNA factura en Authoriza, ligada a su contrato de uso (se paga en
+ * FactoNet; el impago sigue el ciclo de Authoriza: suspende y cancela el
+ * contrato, y con él el rol userShotra). Quien no llega al mínimo sigue
+ * acumulando para el mes siguiente.
+ *
+ * Para no facturar dos veces, los cargos se "reservan" (invoicedPeriodKey)
+ * antes de llamar a Authoriza y se liberan si la factura no se creó. Si la
+ * factura se creó pero no se pudo marcar aquí, los cargos quedan reservados
+ * sin factura: se avisa en el log para revisarlos a mano.
+ */
 @Injectable()
 export class CommissionBillingService {
   private readonly logger = new Logger(CommissionBillingService.name);
@@ -18,144 +31,126 @@ export class CommissionBillingService {
     private readonly schemes: CommissionSchemeSource,
   ) {}
 
-  /**
-   * Corte mensual: se ejecuta 5 dias antes del dia 1 (payday-5).
-   * Como payday = 1, el corte cae los dias 26/27/28 segun el mes.
-   * El cron corre diario a medianoche y solo actua el dia de corte.
-   */
-  @Cron('0 0 * * *')
+  /** 6:00 a. m. de Colombia, todos los días; solo factura en la ventana de corte. */
+  @Cron('0 11 * * *')
   async monthlyCutoffCron() {
-    if (!this.isCutoffDay(new Date())) return;
-    this.logger.log('Ejecutando corte mensual de comisiones (payday-5)...');
+    if (!inBillingWindow(new Date())) return;
     await this.runCutoff();
   }
 
-  /** true si hoy es (dia 1 del proximo mes) - 5 dias */
-  private isCutoffDay(today: Date): boolean {
-    const firstOfNextMonth = new Date(today.getFullYear(), today.getMonth() + 1, PAYDAY);
-    const cutoff = new Date(firstOfNextMonth);
-    cutoff.setDate(cutoff.getDate() - 5);
-    return (
-      today.getFullYear() === cutoff.getFullYear() &&
-      today.getMonth() === cutoff.getMonth() &&
-      today.getDate() === cutoff.getDate()
-    );
-  }
-
-  /**
-   * Ejecuta el corte: por cada ofertante con cargos ACCRUED, suma el acumulado.
-   * Si supera el umbral, crea (lazy) el contrato de comisiones y emite una
-   * factura acumulada en Authoriza; marca los cargos como INVOICED.
-   * Si no supera el umbral, deja los cargos ACCRUED para el proximo periodo.
-   */
   async runCutoff(now: Date = new Date()) {
-    const invoicedPeriodKey = periodKeyOf(now);
-    // Umbral minimo para emitir la factura acumulada: el del esquema del mes del corte (Authoriza).
-    const threshold = await this.schemes.billingThreshold(invoicedPeriodKey, periodKeyOf());
+    const period = bogotaPeriod(now);
+    const threshold = await this.schemes.billingThreshold(period, period);
 
-    // Agrupar cargos devengados por ofertante
-    const accrued = await this.prisma.commissionCharge.findMany({
-      where: { status: 'ACCRUED' },
-      include: { provider: true },
+    const stuck = await this.prisma.commissionCharge.count({
+      where: { status: 'ACCRUED', invoicedPeriodKey: { not: null } },
     });
+    if (stuck > 0) {
+      this.logger.warn(`${stuck} cargo(s) de comisión reservados sin factura: revisar si la factura se creó en Authoriza`);
+    }
 
+    const accrued = await this.prisma.commissionCharge.findMany({
+      where: { status: 'ACCRUED', invoicedPeriodKey: null },
+      include: { provider: true },
+      orderBy: { periodKey: 'asc' },
+    });
     const byProvider = new Map<string, typeof accrued>();
     for (const c of accrued) {
-      if (!byProvider.has(c.providerId)) byProvider.set(c.providerId, [] as any);
-      byProvider.get(c.providerId)!.push(c);
+      const list = byProvider.get(c.providerId) ?? [];
+      list.push(c);
+      byProvider.set(c.providerId, list);
     }
 
-    let invoicedProviders = 0;
-    let skipped = 0;
-
+    let invoiced = 0;
+    let deferred = 0;
     for (const [providerId, charges] of byProvider) {
-      const total = charges.reduce((sum, c) => sum + c.commissionAmount, 0);
+      const total = Math.round(charges.reduce((sum, c) => sum + c.commissionAmount, 0));
       if (total < threshold) {
-        skipped++;
-        this.logger.log(`Ofertante ${providerId}: acumulado ${total} < ${threshold}, rueda al proximo mes`);
+        deferred++;
         continue;
       }
+      // Una factura por ofertante y mes.
+      const already = await this.prisma.commissionCharge.count({
+        where: { providerId, invoicedPeriodKey: period, status: { in: ['INVOICED', 'PAID'] } },
+      });
+      if (already > 0) {
+        deferred++;
+        continue;
+      }
+      if (await this.invoiceProvider(charges, total, period, now)) invoiced++;
+    }
 
-      try {
-        const provider = charges[0].provider;
-        const contractId = await this.ensureCommissionContract(provider);
-        const invoice = await this.createMonthlyInvoice(provider.authorizaUserId, total, now);
+    this.logger.log(`Corte de comisiones ${period} (desde ${cutoffDate(now)}): ${invoiced} facturado(s), ${deferred} acumulando`);
+    return { invoiced, deferred };
+  }
 
-        await this.prisma.commissionCharge.updateMany({
-          where: { id: { in: charges.map((c) => c.id) } },
-          data: {
-            status: 'INVOICED',
-            authorizaInvoiceId: String(invoice?.id ?? invoice?.invoiceId ?? ''),
-            invoicedPeriodKey,
-            invoicedAt: now,
-          },
+  private async invoiceProvider(
+    charges: { id: string; providerId: string; periodKey: string; provider: { id: string; authorizaUserId: string; authorizaCommissionContractId: string | null } }[],
+    total: number,
+    period: string,
+    now: Date,
+  ): Promise<boolean> {
+    const ids = charges.map((c) => c.id);
+    const provider = charges[0].provider;
+
+    const claimed = await this.prisma.commissionCharge.updateMany({
+      where: { id: { in: ids }, status: 'ACCRUED', invoicedPeriodKey: null },
+      data: { invoicedPeriodKey: period },
+    });
+    if (claimed.count !== ids.length) {
+      await this.release(ids, period);
+      this.logger.warn(`Ofertante ${provider.id}: sus cargos cambiaron durante el corte; se reintenta mañana`);
+      return false;
+    }
+
+    let invoice: any;
+    try {
+      const usage = await this.authoriza.usageContract(provider.authorizaUserId);
+      const { issueDate, expirationDate } = invoiceDates(now);
+      invoice = await this.authoriza.createInvoice({
+        value: total,
+        issueDate,
+        expirationDate,
+        userId: provider.authorizaUserId,
+        contractId: usage.contractId,
+        concept: `Comisiones de intermediación Shotra (${charges.length} servicio${charges.length === 1 ? '' : 's'})`,
+        periodStart: periodStartDate(charges[0].periodKey),
+        periodEnd: issueDate,
+        status: 'Issued',
+      });
+      if (provider.authorizaCommissionContractId !== usage.contractId) {
+        await this.prisma.userProfile.update({
+          where: { id: provider.id },
+          data: { authorizaCommissionContractId: usage.contractId },
         });
-
-        // guardar el contrato de comisiones si fue recien creado
-        if (contractId && provider.authorizaCommissionContractId !== contractId) {
-          await this.prisma.userProfile.update({
-            where: { id: provider.id },
-            data: { authorizaCommissionContractId: contractId },
-          });
-        }
-
-        invoicedProviders++;
-        this.logger.log(`Ofertante ${providerId}: factura ${invoice?.id} por ${total} emitida`);
-      } catch (err: any) {
-        this.logger.error(`Error facturando comisiones de ofertante ${providerId}: ${err.message}`);
+      }
+    } catch (err: any) {
+      if (!invoice) {
+        await this.release(ids, period);
+        this.logger.error(`Ofertante ${provider.id}: no se pudo facturar ${total}: ${err.message}`);
+        return false;
       }
     }
 
-    this.logger.log(`Corte completado. Facturados: ${invoicedProviders}, diferidos: ${skipped}`);
-    return { invoicedProviders, skipped };
-  }
-
-  /** Crea (si no existe) el contrato de comisiones del ofertante en Authoriza. */
-  private async ensureCommissionContract(provider: {
-    id: string;
-    authorizaUserId: string;
-    authorizaCommissionContractId: string | null;
-  }): Promise<string | null> {
-    if (provider.authorizaCommissionContractId) return provider.authorizaCommissionContractId;
-
-    const packageId = process.env.AUTHORIZA_SHOTRA_COMMISSION_PACKAGE_ID;
-    if (!packageId) {
-      this.logger.warn('AUTHORIZA_SHOTRA_COMMISSION_PACKAGE_ID no configurado; no se puede crear contrato de comisiones');
-      return null;
-    }
-
-    const contract = await this.authoriza.createContract({
-      userId: provider.authorizaUserId,
-      packageId,
-      value: 0, // valor variable; el monto real va en cada factura mensual
-      mode: 'MONTHLY',
-      payday: PAYDAY,
-      startDate: new Date().toISOString().slice(0, 10),
-      status: 'ACTIVE',
+    const invoiceId = String(invoice?.id ?? '');
+    await this.prisma.commissionCharge.updateMany({
+      where: { id: { in: ids } },
+      data: { status: 'INVOICED', authorizaInvoiceId: invoiceId, invoicedAt: now },
     });
-    return String(contract?.id ?? '');
+    this.logger.log(`Ofertante ${provider.id}: factura ${invoice?.code ?? invoiceId} por ${total} (${ids.length} cargos)`);
+    return true;
   }
 
-  /** Crea la factura mensual acumulada en Authoriza para el ofertante. */
-  private async createMonthlyInvoice(authorizaUserId: string, value: number, now: Date) {
-    const issueDate = now.toISOString().slice(0, 10);
-    // Vencimiento = dia 1 del proximo mes + 7 dias (payday + gracia)
-    const firstOfNextMonth = new Date(now.getFullYear(), now.getMonth() + 1, PAYDAY);
-    const expiration = new Date(firstOfNextMonth);
-    expiration.setDate(expiration.getDate() + DUE_DAYS_AFTER_PAYDAY);
-
-    return this.authoriza.createInvoice({
-      value,
-      issueDate,
-      expirationDate: expiration.toISOString().slice(0, 10),
-      userId: authorizaUserId,
-      status: 'Issued',
+  private release(ids: string[], period: string) {
+    return this.prisma.commissionCharge.updateMany({
+      where: { id: { in: ids }, status: 'ACCRUED', invoicedPeriodKey: period },
+      data: { invoicedPeriodKey: null },
     });
   }
 
   /**
    * Concilia el estado de pago: consulta las facturas de comisiones INVOICED en
-   * Authoriza; si estan 'Paid', marca los cargos como PAID.
+   * Authoriza; si están 'Paid', marca los cargos como PAID.
    * (Reemplazable por webhook cuando FactoNet/Authoriza lo tenga.)
    */
   @Cron('0 */2 * * *') // cada 2 horas
