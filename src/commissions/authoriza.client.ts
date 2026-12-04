@@ -5,8 +5,8 @@ import { Injectable, Logger } from '@nestjs/common';
  * ecosistema CycloNet). Usa fetch nativo de Node 20.
  *
  * Endpoints relevantes de Authoriza:
- *  - POST /api/contracts            crea un contrato
- *  - POST /api/invoices             crea una factura
+ *  - POST /api/auth/internal/usage-contract   contrato de uso del ofertante
+ *  - POST /api/invoices             crea una factura (ligada al contrato de uso)
  *  - GET  /api/invoices/:id         estado de factura
  *  - GET  /api/commission-schemes/internal/active   esquema de comisión vigente
  */
@@ -46,26 +46,26 @@ export class AuthorizaClient {
     return data as T;
   }
 
-  /** Crea un contrato en Authoriza. Devuelve el contrato creado (incluye id). */
-  async createContract(input: {
-    userId: string;
-    packageId: string;
-    value: number;
-    mode: 'MONTHLY' | 'SEMIANNUAL' | 'ANNUAL';
-    payday?: number;
-    startDate: string; // ISO date
-    status?: string; // ej. 'ACTIVE'
-  }): Promise<any> {
-    return this.request('POST', '/contracts', input);
+  /**
+   * Contrato de uso de Shotra del usuario (paquete SHOTRA COMISIONES): se crea
+   * al registrarse; si faltara, Authoriza lo crea. Las facturas de comisión se
+   * ligan a él, y así aplica el ciclo de impago de Authoriza.
+   */
+  async usageContract(userId: string): Promise<{ contractId: string; status: string }> {
+    return this.request('POST', '/auth/internal/usage-contract', { userId, application: 'Shotra' });
   }
 
-  /** Crea una factura en Authoriza. */
+  /** Crea una factura en Authoriza (se paga en FactoNet). */
   async createInvoice(input: {
     value: number;
-    issueDate: string; // ISO date
-    expirationDate: string; // ISO date
+    issueDate: string; // 'YYYY-MM-DD'
+    expirationDate: string; // 'YYYY-MM-DD'
     userId: string;
-    status?: string; // ej. 'Issued'
+    contractId: string;
+    concept: string;
+    periodStart: string;
+    periodEnd: string;
+    status?: string; // 'Issued'
   }): Promise<any> {
     return this.request('POST', '/invoices', input);
   }

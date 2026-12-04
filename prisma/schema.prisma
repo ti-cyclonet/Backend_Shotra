@@ -32,13 +32,13 @@ model UserProfile {
   isProvider      Boolean  @default(false) // si ofrece servicios
   isAvailable     Boolean  @default(false) // "Listo para ganar" (online/activo)
 
-  // Plan del ofertante en el ecosistema (deriva del rol de Authoriza).
-  // 'BASE' (userShotra, acceso base sin paquete) | 'PRO' (adminShotra, paquete
-  // de beneficios). Define la tasa de comisión; no limita funciones.
+  // Shotra no tiene planes: siempre 'BASE' (misma comisión para todos).
+  // Se conserva la columna por compatibilidad.
   plan            String   @default("BASE")
 
-  // Facturación de comisiones (contrato dedicado en Authoriza, creado lazy)
-  authorizaCommissionContractId String? // id del contrato de comisiones en Authoriza
+  // Contrato de uso de Shotra en Authoriza (se crea al registrarse); las
+  // facturas de comisión se ligan a él.
+  authorizaCommissionContractId String?
   commissionCharges CommissionCharge[]
   
   // Métricas de reputación (calculadas en src/ratings/reputation.ts).
@@ -496,7 +496,7 @@ enum PaymentMethod {
 // Mañana: agregar filas con rangos de monto sin cambiar el motor de cálculo.
 model CommissionRule {
   id          String   @id @default(uuid())
-  planKey     String   // 'BASE' | 'PRO'
+  planKey     String   // 'BASE' (sin planes)
   minAmount   Float    @default(0)      // monto minimo del servicio (agreedPrice) al que aplica
   maxAmount   Float?                    // null = sin tope superior
   ratePercent Float                     // ej. 10 (BASE), 5 (PRO)
