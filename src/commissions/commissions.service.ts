@@ -2,8 +2,8 @@ import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { CommissionSchemeSource, computeCommission } from './commission-scheme.source';
 
-/** BASE = acceso base sin paquete (no hay paquete gratuito); PRO = paquete de beneficios. */
-export type PlanKey = 'BASE' | 'PRO';
+/** Shotra no tiene planes: una sola tarifa (BASE) para todos los ofertantes. */
+export type PlanKey = 'BASE';
 
 export interface CommissionCalcResult {
   ratePercent: number;
@@ -26,8 +26,7 @@ export class CommissionsService {
   ) {}
 
   /**
-   * Calcula la comisión de un servicio según el plan del ofertante, el monto
-   * y el esquema del periodo en Authoriza (con respaldo local si no responde).
+   * Calcula la comisión de un servicio según el monto y el esquema del periodo en Authoriza (con respaldo local si no responde).
    */
   async calculate(planKey: PlanKey, grossAmount: number, period: string = periodKeyOf()): Promise<CommissionCalcResult> {
     const tiers = await this.schemes.tiers(period, periodKeyOf());
