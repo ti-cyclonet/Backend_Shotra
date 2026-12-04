@@ -552,8 +552,8 @@ enum CommissionChargeStatus {
 // ─── Pedidos en ruta ───────────────────────────────────────────────────────────
 // El ofertante declara un trayecto que ya va a hacer; Shotra le ofrece las
 // solicitudes de domicilio cuya recogida y entrega quedan sobre ese trayecto
-// y en ese orden (ver src/routes y .kiro/specs/shotra-pedidos-en-ruta en el
-// repo cyclonet). Aplica igual a los domicilios que publica InOut.
+// y en ese orden (ver src/routes y docs/specs/pedidos-en-ruta.md). Aplica
+// igual a los domicilios que publica InOut.
 model ProviderRoute {
   id              String   @id @default(uuid())
   providerId      String
