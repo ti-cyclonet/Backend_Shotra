@@ -1,6 +1,19 @@
-import { IsString, IsOptional, IsNumber, IsBoolean, IsDateString, IsIn } from 'class-validator';
+import { IsString, IsOptional, IsNumber, IsBoolean, IsDateString, IsIn, MaxLength } from 'class-validator';
 
 export class CreateRequestDto {
+  // ── Equipo (solo categorías de mantenimiento): tipo del catálogo de Magenta ──
+  @IsOptional() @IsString() @MaxLength(60)
+  equipmentTypeKey?: string;
+
+  @IsOptional() @IsString() @MaxLength(80)
+  equipmentBrand?: string;
+
+  @IsOptional() @IsString() @MaxLength(80)
+  equipmentModel?: string;
+
+  @IsOptional() @IsString() @MaxLength(120)
+  equipmentLocation?: string;
+
   @IsString()
   categoryId: string;
 

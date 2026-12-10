@@ -212,6 +212,7 @@ COMPLETED  -> aquí (y solo aquí) se devenga la comisión
 Magenta es la app de mantenimiento del ofertante. Shotra es dueño del contrato, su comisión y su calificación; Magenta, de la ejecución de la orden de trabajo (OT). Se unen por el id del contrato (`src/magenta/`).
 
 - **Contrato firmado** (las dos firmas): Shotra lo envía a Magenta (`POST {MAGENTA_API_URL}/api/internal/shotra/contracts`). Si el ofertante usa Magenta, allá se crea la OT con el precio acordado (y la comisión de Magenta se calcula sobre él). Se guarda `magentaNotifiedAt` y el código de la OT; si Magenta no responde, se reintenta cada 10 minutos durante 30 días.
+- **Equipo del mantenimiento**: las categorías con `requiresEquipment` (Mantenimiento general) exigen elegir el equipo del catálogo de Magenta (`GET /api/equipment-types`, que Shotra lee de `{MAGENTA_API_URL}/api/internal/equipment-types` con caché de 10 min y un respaldo con los mismos tipos), más marca, modelo y ubicación opcionales. Viaja con el contrato y Magenta crea (o reutiliza) el equipo del cliente con la plantilla de su tipo.
 - **OT terminada en Magenta**: Magenta llama `POST /api/internal/contracts/:id/delivered` (con `x-internal-key`). El contrato queda `PENDING_CONFIRMATION`, como al marcar "entregado", con `deliveryReportUrl` (el informe del trabajo, sin el valor cobrado) y se avisa al solicitante. Repetir el aviso no falla; un contrato cancelado o en disputa no cambia.
 
 Pruebas: `npm test` (jest).

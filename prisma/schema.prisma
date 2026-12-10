@@ -184,6 +184,10 @@ model ServiceCategory {
   // sector (ej. reparaciones a domicilio) dejan esto en false: un solo punto.
   requiresRoute Boolean @default(false)
 
+  // Si la categoría es de mantenimiento: el solicitante elige el equipo (del
+  // catálogo de Magenta) y Magenta crea la OT con la plantilla de ese equipo.
+  requiresEquipment Boolean @default(false)
+
   skills      ProviderSkill[]
   requests    ServiceRequest[]
 
@@ -218,6 +222,14 @@ model ServiceRequest {
   originLatitude  Float?
   originLongitude Float?
   originAddress   String?
+
+  // Equipo del mantenimiento (solo categorías con requiresEquipment). La clave
+  // es la del tipo de equipo de Magenta ('aire-acondicionado', 'ascensor'...).
+  equipmentTypeKey  String?
+  equipmentTypeName String?
+  equipmentBrand    String?
+  equipmentModel    String?
+  equipmentLocation String? // dónde está en el sitio: "Comedor", "Torre A"
 
   // Tamaño del paquete (solo categorías con requiresRoute). Null = SMALL
   // para el cruce con rutas de ofertantes (ver src/routes).

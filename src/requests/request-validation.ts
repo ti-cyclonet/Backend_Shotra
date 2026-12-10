@@ -9,9 +9,12 @@ import { BadRequestException } from '@nestjs/common';
  * domicilios de sus pedidos con la dirección que escribió el cliente).
  */
 export function assertRequestRules(
-  category: { requiresRoute?: boolean | null },
-  dto: { address?: string | null; budgetMin?: number | null; budgetMax?: number | null },
+  category: { requiresRoute?: boolean | null; requiresEquipment?: boolean | null },
+  dto: { address?: string | null; budgetMin?: number | null; budgetMax?: number | null; equipmentTypeKey?: string | null },
 ): void {
+  if (category.requiresEquipment && !(dto.equipmentTypeKey || '').trim()) {
+    throw new BadRequestException('Elige el equipo al que se le hará el mantenimiento.');
+  }
   if (category.requiresRoute && (dto.address || '').trim().length < 5) {
     throw new BadRequestException('Escribe la dirección de entrega: es obligatoria para los domicilios.');
   }
