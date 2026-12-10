@@ -326,6 +326,13 @@ model ServiceContract {
   startedAt       DateTime?
   completedAt     DateTime?
 
+  // Puente con Magenta (app de mantenimiento del ofertante): Magenta crea la
+  // OT al firmarse el contrato y, al terminarla, lo marca como entregado con el
+  // enlace del informe del trabajo para el solicitante.
+  magentaNotifiedAt    DateTime? // Magenta recibió el contrato (o el ofertante no usa Magenta)
+  magentaWorkOrderCode String?   // MGT-001-00007
+  deliveryReportUrl    String?   // informe del trabajo en Magenta (sin el valor cobrado)
+
   // Evaluaciones
   ratings         Rating[]
   transaction     Transaction?

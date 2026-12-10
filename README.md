@@ -180,7 +180,8 @@ COMPLETED  -> aquí (y solo aquí) se devenga la comisión
 | `DATABASE_URL` | Postgres staging vía túnel (puerto 5433) |
 | `AUTHORIZA_API_URL` | Base de Authoriza (ej. `http://localhost:3000`); las rutas cuelgan de `/api` |
 | `AUTHORIZA_JWT_SECRET` | Misma clave que Authoriza para validar los JWT del ecosistema |
-| `INTERNAL_API_KEY` | Clave compartida para las llamadas a Authoriza (`x-internal-key`) |
+| `INTERNAL_API_KEY` | Clave compartida entre backends (`x-internal-key`): Authoriza, Magenta e InOut |
+| `MAGENTA_API_URL` | Backend de Magenta por la red interna (prod: `http://cyclonet-magenta-api:4300`) para el puente con Magenta |
 
 ---
 
@@ -205,3 +206,12 @@ COMPLETED  -> aquí (y solo aquí) se devenga la comisión
   los domicilios que caen en su camino (PostGIS + OSRM). Diseño, reglas de
   coincidencia y tareas pendientes en
   [`docs/specs/pedidos-en-ruta.md`](docs/specs/pedidos-en-ruta.md).
+
+## Puente con Magenta
+
+Magenta es la app de mantenimiento del ofertante. Shotra es dueño del contrato, su comisión y su calificación; Magenta, de la ejecución de la orden de trabajo (OT). Se unen por el id del contrato (`src/magenta/`).
+
+- **Contrato firmado** (las dos firmas): Shotra lo envía a Magenta (`POST {MAGENTA_API_URL}/api/internal/shotra/contracts`). Si el ofertante usa Magenta, allá se crea la OT con el precio acordado (y la comisión de Magenta se calcula sobre él). Se guarda `magentaNotifiedAt` y el código de la OT; si Magenta no responde, se reintenta cada 10 minutos durante 30 días.
+- **OT terminada en Magenta**: Magenta llama `POST /api/internal/contracts/:id/delivered` (con `x-internal-key`). El contrato queda `PENDING_CONFIRMATION`, como al marcar "entregado", con `deliveryReportUrl` (el informe del trabajo, sin el valor cobrado) y se avisa al solicitante. Repetir el aviso no falla; un contrato cancelado o en disputa no cambia.
+
+Pruebas: `npm test` (jest).

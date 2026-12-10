@@ -1,0 +1,150 @@
+import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { Cron } from '@nestjs/schedule';
+import { PrismaService } from '../prisma/prisma.service';
+import { NotificationsService } from '../notifications/notifications.service';
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** Contratos firmados que todavía se avisan a Magenta si el primer aviso falló. */
+const RETRY_WINDOW_DAYS = 30;
+
+export interface DeliveredInput {
+  providerAuthorizaUserId: string;
+  completedAt?: string;
+  reportUrl?: string | null;
+  workOrderCode?: string;
+}
+
+/**
+ * Puente con Magenta (app de mantenimiento del ofertante). Shotra es dueño del
+ * contrato, su comisión y su calificación; Magenta, de la ejecución de la OT.
+ * - Contrato firmado → se avisa a Magenta, que crea la OT si el ofertante la usa.
+ * - Magenta avisa que la OT terminó → el contrato queda "por confirmar", como
+ *   cuando el ofertante marca "entregado", con el enlace del informe.
+ */
+@Injectable()
+export class MagentaBridgeService {
+  private readonly logger = new Logger(MagentaBridgeService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly notifications: NotificationsService,
+  ) {}
+
+  private get base() {
+    return (process.env.MAGENTA_API_URL || 'http://localhost:4300').replace(/\/+$/, '');
+  }
+
+  /** Avisa un contrato firmado. Best-effort: si falla, el reintento lo vuelve a intentar. */
+  async notifyContract(contractId: string): Promise<boolean> {
+    try {
+      const contract = await this.prisma.serviceContract.findUnique({
+        where: { id: contractId },
+        include: { request: { include: { category: true, requester: true } } },
+      });
+      if (!contract || contract.magentaNotifiedAt || !['SIGNED', 'IN_PROGRESS'].includes(contract.status)) return false;
+      const provider = await this.prisma.userProfile.findUnique({ where: { id: contract.providerId } });
+      if (!provider) return false;
+      const r = contract.request;
+      const body = {
+        contractId: contract.id,
+        code: contract.code,
+        agreedPrice: contract.agreedPrice,
+        currency: contract.currency,
+        provider: { authorizaUserId: provider.authorizaUserId, name: provider.displayName, email: provider.email },
+        requester: {
+          authorizaUserId: r.requester.authorizaUserId,
+          name: r.requester.displayName,
+          phone: r.requester.phone ?? undefined,
+          email: r.requester.email,
+        },
+        request: {
+          title: r.title,
+          description: r.description,
+          category: r.category?.name,
+          scheduledAt: r.scheduledAt?.toISOString(),
+          address: r.address ?? undefined,
+          latitude: r.latitude ?? undefined,
+          longitude: r.longitude ?? undefined,
+        },
+      };
+      const res = await fetch(`${this.base}/api/internal/shotra/contracts`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-internal-key': process.env.INTERNAL_API_KEY || '' },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(8000),
+      });
+      if (!res.ok) throw new Error(`Magenta respondió ${res.status}`);
+      const data = (await res.json().catch(() => ({}))) as { workOrderCode?: string };
+      // También si el ofertante no usa Magenta: no se reintenta para siempre.
+      await this.prisma.serviceContract.update({
+        where: { id: contract.id },
+        data: { magentaNotifiedAt: new Date(), magentaWorkOrderCode: data.workOrderCode ?? null },
+      });
+      return true;
+    } catch (err) {
+      this.logger.warn(`No se pudo avisar a Magenta el contrato ${contractId}: ${err instanceof Error ? err.message : err}`);
+      return false;
+    }
+  }
+
+  @Cron('*/10 * * * *')
+  async retryPending() {
+    const pending = await this.prisma.serviceContract.findMany({
+      where: {
+        status: { in: ['SIGNED', 'IN_PROGRESS'] },
+        magentaNotifiedAt: null,
+        createdAt: { gte: new Date(Date.now() - RETRY_WINDOW_DAYS * DAY_MS) },
+      },
+      select: { id: true },
+      take: 50,
+    });
+    for (const { id } of pending) await this.notifyContract(id);
+  }
+
+  /**
+   * Magenta avisa que el ofertante terminó la OT del contrato. Repetir el
+   * aviso no falla; un contrato cancelado o en disputa no cambia.
+   */
+  async delivered(contractId: string, input: DeliveredInput) {
+    const contract = await this.prisma.serviceContract.findUnique({ where: { id: contractId } });
+    if (!contract) throw new NotFoundException('Contrato no encontrado');
+    const provider = await this.prisma.userProfile.findUnique({ where: { id: contract.providerId } });
+    if (!provider || provider.authorizaUserId !== input.providerAuthorizaUserId) {
+      throw new BadRequestException('El técnico de Magenta no es el ofertante de este contrato');
+    }
+    const reportUrl = typeof input.reportUrl === 'string' && /^https?:\/\//.test(input.reportUrl) ? input.reportUrl.slice(0, 500) : null;
+
+    if (['PENDING_CONFIRMATION', 'COMPLETED', 'EVALUATED'].includes(contract.status)) {
+      if (reportUrl && !contract.deliveryReportUrl) {
+        await this.prisma.serviceContract.update({ where: { id: contract.id }, data: { deliveryReportUrl: reportUrl } });
+      }
+      return { status: contract.status, alreadyDelivered: true };
+    }
+    if (!['SIGNED', 'IN_PROGRESS'].includes(contract.status)) {
+      throw new ConflictException(`El contrato está ${contract.status}: no se puede marcar como entregado`);
+    }
+
+    const completedAt = input.completedAt ? new Date(input.completedAt) : new Date();
+    const deliveredAt = Number.isNaN(completedAt.getTime()) || completedAt > new Date() ? new Date() : completedAt;
+    const { count } = await this.prisma.serviceContract.updateMany({
+      where: { id: contract.id, status: { in: ['SIGNED', 'IN_PROGRESS'] } },
+      data: {
+        status: 'PENDING_CONFIRMATION',
+        providerCompletedAt: deliveredAt,
+        deliveryReportUrl: reportUrl,
+        ...(input.workOrderCode ? { magentaWorkOrderCode: input.workOrderCode.slice(0, 40) } : {}),
+      },
+    });
+    if (count === 0) return { status: (await this.prisma.serviceContract.findUnique({ where: { id: contract.id } }))?.status, alreadyDelivered: true };
+
+    await this.notifications.notify({
+      profileId: contract.requesterId,
+      type: 'CONTRACT_COMPLETED',
+      title: 'Trabajo terminado',
+      body: `${provider.displayName} terminó "${contract.code}"${reportUrl ? ' y te dejó el informe del trabajo' : ''}. Confirma que lo recibiste y registra el pago.`,
+      entityType: 'contract',
+      entityId: contract.id,
+    });
+    return { status: 'PENDING_CONFIRMATION', alreadyDelivered: false };
+  }
+}
