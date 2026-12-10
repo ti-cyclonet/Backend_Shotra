@@ -37,9 +37,10 @@ async function main() {
       icon: 'construct',
       description: 'Mantenimiento y reparación de equipos e instalaciones',
       requiresRoute: false,
+      requiresEquipment: true,
       order: 10,
       children: [
-        { name: 'Mantenimiento general', slug: 'mantenimiento-general', icon: 'construct', description: 'Mantenimiento preventivo y correctivo, reparaciones e instalaciones', requiresRoute: false },
+        { name: 'Mantenimiento general', slug: 'mantenimiento-general', icon: 'construct', description: 'Mantenimiento preventivo y correctivo, reparaciones e instalaciones', requiresRoute: false, requiresEquipment: true },
       ],
     },
   ];

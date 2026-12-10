@@ -96,3 +96,35 @@ describe('MagentaBridgeService.delivered', () => {
     expect(updates[0].deliveryReportUrl).toBeNull();
   });
 });
+
+describe('MagentaBridgeService equipos', () => {
+  const realFetch = global.fetch;
+  afterEach(() => { global.fetch = realFetch; });
+
+  it('envía el equipo de la solicitud con el contrato', async () => {
+    const fetchMock = jest.fn(async () => ({ ok: true, json: async () => ({ created: true }) }));
+    global.fetch = fetchMock as any;
+    const { service, contract } = setup();
+    Object.assign(contract.request, { equipmentTypeKey: 'ascensor', equipmentTypeName: 'Ascensor', equipmentBrand: 'Schindler', equipmentModel: null, equipmentLocation: 'Torre A' });
+    await service.notifyContract('c-1');
+    const body = JSON.parse((fetchMock.mock.calls[0] as any)[1].body);
+    expect(body.request.equipment).toEqual({ typeKey: 'ascensor', typeName: 'Ascensor', brand: 'Schindler', location: 'Torre A' });
+  });
+
+  it('lee el catálogo de Magenta y lo guarda 10 minutos', async () => {
+    const list = [{ key: 'ascensor', name: 'Ascensor', icon: 'building-up' }];
+    const fetchMock = jest.fn(async () => ({ ok: true, json: async () => list }));
+    global.fetch = fetchMock as any;
+    const { service } = setup();
+    await expect(service.equipmentTypes()).resolves.toEqual(list);
+    await service.equipmentTypes();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('si Magenta no responde, usa el respaldo con los mismos tipos', async () => {
+    global.fetch = jest.fn(async () => { throw new Error('ECONNREFUSED'); }) as any;
+    const { service } = setup();
+    const keys = (await service.equipmentTypes()).map((t) => t.key);
+    expect(keys).toEqual(expect.arrayContaining(['aire-acondicionado', 'ascensor', 'compresor-aire', 'otro']));
+  });
+});

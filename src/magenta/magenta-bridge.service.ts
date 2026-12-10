@@ -4,6 +4,29 @@ import { PrismaService } from '../prisma/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+export interface EquipmentTypeOption {
+  key: string;
+  name: string;
+  icon: string | null;
+}
+
+/**
+ * Respaldo del catálogo de Magenta si no responde (mismos tipos de su seed).
+ * Lo normal es leerlo de Magenta, así los dos muestran los mismos equipos.
+ */
+export const FALLBACK_EQUIPMENT_TYPES: EquipmentTypeOption[] = [
+  { key: 'aire-acondicionado', name: 'Aire acondicionado', icon: 'snow' },
+  { key: 'ascensor', name: 'Ascensor', icon: 'building-up' },
+  { key: 'compresor-aire', name: 'Bomba / compresor de aire', icon: 'wind' },
+  { key: 'bomba-agua', name: 'Bomba de agua', icon: 'droplet' },
+  { key: 'cctv', name: 'CCTV', icon: 'camera-video' },
+  { key: 'computador', name: 'Computador', icon: 'pc-display' },
+  { key: 'puerta-electrica', name: 'Puerta eléctrica', icon: 'door-closed' },
+  { key: 'vehiculo', name: 'Vehículo', icon: 'truck' },
+  { key: 'otro', name: 'Otro', icon: 'tools' },
+];
+const CATALOG_TTL_MS = 10 * 60 * 1000;
 /** Contratos firmados que todavía se avisan a Magenta si el primer aviso falló. */
 const RETRY_WINDOW_DAYS = 30;
 
@@ -29,6 +52,27 @@ export class MagentaBridgeService {
     private readonly prisma: PrismaService,
     private readonly notifications: NotificationsService,
   ) {}
+
+  private catalog: { at: number; list: EquipmentTypeOption[] } | null = null;
+
+  /** Tipos de equipo de Magenta (caché de 10 min; si no responde, el respaldo). */
+  async equipmentTypes(): Promise<EquipmentTypeOption[]> {
+    if (this.catalog && Date.now() - this.catalog.at < CATALOG_TTL_MS) return this.catalog.list;
+    try {
+      const res = await fetch(`${this.base}/api/internal/equipment-types`, {
+        headers: { 'x-internal-key': process.env.INTERNAL_API_KEY || '' },
+        signal: AbortSignal.timeout(4000),
+      });
+      if (!res.ok) throw new Error(`Magenta respondió ${res.status}`);
+      const list = (await res.json()) as EquipmentTypeOption[];
+      if (!Array.isArray(list) || !list.length) throw new Error('catálogo vacío');
+      this.catalog = { at: Date.now(), list };
+      return list;
+    } catch (err) {
+      this.logger.warn(`Catálogo de equipos de Magenta no disponible: ${err instanceof Error ? err.message : err}`);
+      return this.catalog?.list ?? FALLBACK_EQUIPMENT_TYPES;
+    }
+  }
 
   private get base() {
     return (process.env.MAGENTA_API_URL || 'http://localhost:4300').replace(/\/+$/, '');
@@ -65,6 +109,17 @@ export class MagentaBridgeService {
           address: r.address ?? undefined,
           latitude: r.latitude ?? undefined,
           longitude: r.longitude ?? undefined,
+          ...(r.equipmentTypeKey
+            ? {
+                equipment: {
+                  typeKey: r.equipmentTypeKey,
+                  typeName: r.equipmentTypeName ?? undefined,
+                  brand: r.equipmentBrand ?? undefined,
+                  model: r.equipmentModel ?? undefined,
+                  location: r.equipmentLocation ?? undefined,
+                },
+              }
+            : {}),
         },
       };
       const res = await fetch(`${this.base}/api/internal/shotra/contracts`, {
