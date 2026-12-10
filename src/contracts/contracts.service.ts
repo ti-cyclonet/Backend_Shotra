@@ -3,6 +3,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { CommissionsService, PlanKey } from '../commissions/commissions.service';
 import { RATING_WINDOW_DAYS, ratingDeadline } from '../ratings/reputation';
+import { MagentaBridgeService } from '../magenta/magenta-bridge.service';
 
 @Injectable()
 export class ContractsService {
@@ -10,6 +11,7 @@ export class ContractsService {
     private readonly prisma: PrismaService,
     private readonly notifications: NotificationsService,
     private readonly commissions: CommissionsService,
+    private readonly magenta: MagentaBridgeService,
   ) {}
 
   /** Genera el contrato cuando se acepta una propuesta */
@@ -80,6 +82,8 @@ export class ContractsService {
             entityId: contractId,
           });
         }
+        // El ofertante lo ve como orden de trabajo en Magenta (si la usa).
+        void this.magenta.notifyContract(contractId);
         return signed;
       }
 
@@ -142,6 +146,8 @@ export class ContractsService {
           entityId: contractId,
         });
       }
+      // El ofertante lo ve como orden de trabajo en Magenta (si la usa).
+      void this.magenta.notifyContract(contractId);
       return signed;
     }
 

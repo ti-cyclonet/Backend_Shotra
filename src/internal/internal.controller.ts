@@ -1,7 +1,8 @@
-import { Controller, Get, Headers, NotFoundException, Param, UnauthorizedException } from '@nestjs/common';
+import { Body, Controller, Get, Headers, NotFoundException, Param, Post, UnauthorizedException } from '@nestjs/common';
 import { timingSafeEqual } from 'crypto';
 import { Public } from '../auth/decorators/public.decorator';
 import { PrismaService } from '../prisma/prisma.service';
+import { DeliveredInput, MagentaBridgeService } from '../magenta/magenta-bridge.service';
 
 /** Compara la clave interna sin filtrar información por tiempo de respuesta. */
 function validKey(given: string | undefined): boolean {
@@ -18,7 +19,21 @@ function validKey(given: string | undefined): boolean {
  */
 @Controller('internal')
 export class InternalController {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly magenta: MagentaBridgeService,
+  ) {}
+
+  /**
+   * Magenta avisa que el ofertante terminó la OT de este contrato: queda
+   * "por confirmar" (como "marcar entregado") con el enlace del informe.
+   */
+  @Public()
+  @Post('contracts/:id/delivered')
+  async delivered(@Param('id') id: string, @Body() body: DeliveredInput, @Headers('x-internal-key') key?: string) {
+    if (!validKey(key)) throw new UnauthorizedException();
+    return this.magenta.delivered(id, body ?? ({} as DeliveredInput));
+  }
 
   /**
    * Estado de una solicitud de domicilio y su contrato. Lo usa InOut para
