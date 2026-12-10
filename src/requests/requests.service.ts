@@ -10,6 +10,7 @@ import {
 } from '../ratings/reputation';
 import { assertRequestRules } from './request-validation';
 import { RouteMatcherService } from '../routes/route-matcher.service';
+import { MagentaBridgeService } from '../magenta/magenta-bridge.service';
 
 /** Adjunta el resumen de reputación (insignias, criterios, % recontratación). */
 function withProviderReputation<T extends Parameters<typeof providerReputation>[0]>(p: T | null) {
@@ -42,6 +43,7 @@ export class RequestsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly routeMatcher: RouteMatcherService,
+    private readonly magenta: MagentaBridgeService,
   ) {}
 
   /**
@@ -54,6 +56,21 @@ export class RequestsService {
   }
 
   /** Crear una solicitud de servicio */
+  /** Equipo de la solicitud con el nombre del catálogo de Magenta (clave desconocida → "Otro"). */
+  private async equipmentOf(dto: CreateRequestDto) {
+    const catalog = await this.magenta.equipmentTypes();
+    const key = dto.equipmentTypeKey!.trim();
+    const type = catalog.find((t) => t.key === key) ?? catalog.find((t) => t.key === 'otro');
+    const clean = (v?: string) => v?.trim() || null;
+    return {
+      equipmentTypeKey: type?.key ?? key,
+      equipmentTypeName: type?.name ?? key,
+      equipmentBrand: clean(dto.equipmentBrand),
+      equipmentModel: clean(dto.equipmentModel),
+      equipmentLocation: clean(dto.equipmentLocation),
+    };
+  }
+
   async create(userId: string, dto: CreateRequestDto) {
     // Obtener el perfil del solicitante
     const profile = await this.prisma.userProfile.findUnique({
@@ -66,8 +83,9 @@ export class RequestsService {
       where: { id: dto.categoryId },
     });
     if (!category) throw new NotFoundException('Categoría no encontrada');
-    // Delivery: dirección de destino obligatoria; presupuesto coherente
+    // Delivery: dirección de destino obligatoria; mantenimiento: equipo; presupuesto coherente
     assertRequestRules(category, dto);
+    const equipment = category.requiresEquipment ? await this.equipmentOf(dto) : null;
 
     // Vence si no recibe ofertas: 48 h (24 h si es urgente) y nunca después
     // de la fecha de servicio (ver request-expiry.ts)
@@ -92,6 +110,7 @@ export class RequestsService {
         originLongitude: dto.originLongitude,
         originAddress: dto.originAddress,
         packageSize: category.requiresRoute ? dto.packageSize ?? null : null,
+        ...(equipment ?? {}),
         isRemote: dto.isRemote || false,
         scheduledAt,
         isUrgent: dto.isUrgent || false,
