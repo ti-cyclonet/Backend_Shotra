@@ -29,6 +29,19 @@ async function main() {
         { name: 'Recogida y entrega de prendas', slug: 'laundry-delivery', icon: 'shirt', description: 'Recoger y entregar ropa de lavandería/tintorería', requiresRoute: true },
       ],
     },
+    // Sector de mantenimiento: un solo punto (sin trayecto). Los trabajos se
+    // ejecutan en Magenta (app de mantenimiento del ofertante).
+    {
+      name: 'Mantenimiento y reparaciones',
+      slug: 'mantenimiento',
+      icon: 'construct',
+      description: 'Mantenimiento y reparación de equipos e instalaciones',
+      requiresRoute: false,
+      order: 10,
+      children: [
+        { name: 'Mantenimiento general', slug: 'mantenimiento-general', icon: 'construct', description: 'Mantenimiento preventivo y correctivo, reparaciones e instalaciones', requiresRoute: false },
+      ],
+    },
   ];
 
   for (const parent of deliveryCategories) {
