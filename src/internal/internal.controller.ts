@@ -3,6 +3,7 @@ import { timingSafeEqual } from 'crypto';
 import { Public } from '../auth/decorators/public.decorator';
 import { PrismaService } from '../prisma/prisma.service';
 import { DeliveredInput, MagentaBridgeService } from '../magenta/magenta-bridge.service';
+import { PortfolioService } from '../portfolio/portfolio.service';
 
 /** Compara la clave interna sin filtrar información por tiempo de respuesta. */
 function validKey(given: string | undefined): boolean {
@@ -22,7 +23,24 @@ export class InternalController {
   constructor(
     private readonly prisma: PrismaService,
     private readonly magenta: MagentaBridgeService,
+    private readonly portfolio: PortfolioService,
   ) {}
+
+  /**
+   * Magenta lleva una foto de un trabajo terminado al portafolio del técnico
+   * (él la eligió). 404 NO_SHOTRA_PROFILE si no usa Shotra; 409
+   * PORTFOLIO_FULL si ya tiene 10 fotos.
+   */
+  @Public()
+  @Post('portfolio')
+  async addToPortfolio(
+    @Body() body: { providerAuthorizaUserId: string; imageUrl: string; title: string; description?: string },
+    @Headers('x-internal-key') key?: string,
+  ) {
+    if (!validKey(key)) throw new UnauthorizedException();
+    const { item, created } = await this.portfolio.addFromMagenta(body ?? ({} as any));
+    return { id: item.id, created };
+  }
 
   /**
    * Magenta avisa que el ofertante terminó la OT de este contrato: queda
