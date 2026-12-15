@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException, ForbiddenException, BadRequestException } from '@nestjs/common';
+import { Injectable, NotFoundException, ForbiddenException, BadRequestException, ConflictException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { UploadsService } from '../uploads/uploads.service';
 import { CreatePortfolioItemDto } from './dto/create-portfolio-item.dto';
@@ -39,6 +39,37 @@ export class PortfolioService {
         imageUrl,
       },
     });
+  }
+
+  /**
+   * Foto de un trabajo hecho en Magenta que el técnico eligió llevar a su
+   * portafolio. No se vuelve a subir: es la misma imagen de Cloudinary (las dos
+   * apps usan la misma cuenta). Llevar la misma foto dos veces devuelve la que
+   * ya estaba. Borrarla del portafolio no borra el archivo (lo usa Magenta).
+   */
+  async addFromMagenta(input: { providerAuthorizaUserId: string; imageUrl: string; title: string; description?: string | null }) {
+    const profile = await this.prisma.userProfile.findUnique({ where: { authorizaUserId: input.providerAuthorizaUserId } });
+    if (!profile) throw new NotFoundException('NO_SHOTRA_PROFILE');
+    if (!/^https:\/\/res\.cloudinary\.com\//.test(input.imageUrl || '')) {
+      throw new BadRequestException('La foto debe ser una imagen de Cloudinary');
+    }
+    const existing = await this.prisma.portfolioItem.findFirst({ where: { profileId: profile.id, imageUrl: input.imageUrl } });
+    if (existing) return { item: existing, created: false };
+
+    const count = await this.prisma.portfolioItem.count({ where: { profileId: profile.id } });
+    if (count >= MAX_PORTFOLIO_ITEMS) throw new ConflictException('PORTFOLIO_FULL');
+
+    const category = await this.prisma.serviceCategory.findUnique({ where: { slug: 'mantenimiento-general' } });
+    const item = await this.prisma.portfolioItem.create({
+      data: {
+        profileId: profile.id,
+        title: (input.title || 'Trabajo de mantenimiento').trim().slice(0, 120),
+        description: input.description?.trim().slice(0, 500) || null,
+        imageUrl: input.imageUrl,
+        categoryId: category?.id ?? null,
+      },
+    });
+    return { item, created: true };
   }
 
   /** Elige (o quita) una foto para mostrarse en las ofertas del ofertante
