@@ -105,7 +105,8 @@ export class MagentaBridgeService {
           title: r.title,
           description: r.description,
           category: r.category?.name,
-          scheduledAt: r.scheduledAt?.toISOString(),
+          // La fecha acordada (la que propuso el ofertante) o la de la solicitud.
+          scheduledAt: (contract.scheduledAt ?? r.scheduledAt)?.toISOString(),
           address: r.address ?? undefined,
           latitude: r.latitude ?? undefined,
           longitude: r.longitude ?? undefined,

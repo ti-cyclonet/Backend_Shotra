@@ -16,3 +16,18 @@ describe('assertRequestRules', () => {
     expect(() => assertRequestRules({ requiresRoute: true }, { address: '' })).toThrow('dirección de entrega');
   });
 });
+
+import { parseProposedAt } from '../proposals/proposals.service';
+
+describe('parseProposedAt (fecha propuesta en la oferta)', () => {
+  const now = new Date('2026-12-19T15:00:00Z');
+  it('sin fecha es null; una fecha futura vale', () => {
+    expect(parseProposedAt(undefined, now)).toBeNull();
+    expect(parseProposedAt('2026-12-22T14:00:00.000Z', now)?.toISOString()).toBe('2026-12-22T14:00:00.000Z');
+  });
+  it('rechaza una fecha pasada, una a más de un año y una inválida', () => {
+    expect(() => parseProposedAt('2026-12-19T12:00:00Z', now)).toThrow('ya pasó');
+    expect(() => parseProposedAt('2028-01-10T12:00:00Z', now)).toThrow('próximo año');
+    expect(() => parseProposedAt('mañana', now)).toThrow('no es válida');
+  });
+});

@@ -166,3 +166,15 @@ describe('MagentaBridgeService.notifyCancelled', () => {
     expect(updates).toHaveLength(0);
   });
 });
+
+describe('MagentaBridgeService con fecha acordada', () => {
+  const realFetch = global.fetch;
+  afterEach(() => { global.fetch = realFetch; });
+  it('envía a Magenta la fecha que propuso el ofertante en vez de la de la solicitud', async () => {
+    const fetchMock = jest.fn(async () => ({ ok: true, json: async () => ({}) }));
+    global.fetch = fetchMock as any;
+    const { service } = setup({ scheduledAt: new Date('2026-12-12T20:00:00Z') });
+    await service.notifyContract('c-1');
+    expect(JSON.parse((fetchMock.mock.calls[0] as any)[1].body).request.scheduledAt).toBe('2026-12-12T20:00:00.000Z');
+  });
+});
