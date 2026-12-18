@@ -128,6 +128,7 @@ enum NotificationType {
   NEW_MESSAGE        // nuevo mensaje
   REQUEST_EXPIRED    // tu publicación venció (sin ofertas, fecha pasada o sin elegir)
   ROUTE_MATCH        // hay un pedido sobre una ruta que publicaste
+  CONTRACT_CANCELLED // la otra parte canceló el contrato
 }
 
 // ─── Habilidades del ofertante ─────────────────────────────────────────────────
@@ -344,6 +345,12 @@ model ServiceContract {
   magentaNotifiedAt    DateTime? // Magenta recibió el contrato (o el ofertante no usa Magenta)
   magentaWorkOrderCode String?   // MGT-001-00007
   deliveryReportUrl    String?   // informe del trabajo en Magenta (sin el valor cobrado)
+  magentaCancelSyncedAt DateTime? // Magenta ya canceló la OT de un contrato cancelado
+
+  // Cancelación (cualquiera de las partes, antes de marcar entregado; sin comisión)
+  cancelledAt     DateTime?
+  cancelledById   String?   // perfil que canceló
+  cancelReason    String?
 
   // Evaluaciones
   ratings         Rating[]

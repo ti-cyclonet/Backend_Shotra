@@ -2,6 +2,7 @@ import { Controller, Get, Post, Patch, Param, Body } from '@nestjs/common';
 import { ContractsService } from './contracts.service';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { ConfirmReceiptDto } from './dto/confirm-receipt.dto';
+import { CancelContractDto } from './dto/cancel-contract.dto';
 
 @Controller('contracts')
 export class ContractsController {
@@ -29,6 +30,12 @@ export class ContractsController {
   @Patch(':id/sign')
   sign(@CurrentUser() user: any, @Param('id') id: string) {
     return this.contractsService.sign(user.userId, id);
+  }
+
+  /** Cancelar (cualquiera de las partes) antes de que se marque entregado */
+  @Patch(':id/cancel')
+  cancel(@CurrentUser() user: any, @Param('id') id: string, @Body() dto: CancelContractDto) {
+    return this.contractsService.cancel(user.userId, id, dto.reason);
   }
 
   /** Paso 1 (ofertante): marcar el servicio como entregado */
