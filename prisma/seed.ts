@@ -40,7 +40,12 @@ async function main() {
       requiresEquipment: true,
       order: 10,
       children: [
-        { name: 'Mantenimiento general', slug: 'mantenimiento-general', icon: 'construct', description: 'Mantenimiento preventivo y correctivo, reparaciones e instalaciones', requiresRoute: false, requiresEquipment: true },
+        { name: 'Aires acondicionados y refrigeración', slug: 'mantenimiento-aires', icon: 'snow', description: 'Instalación, limpieza, carga de gas y reparación de aires y neveras', requiresRoute: false, requiresEquipment: true, equipmentTypeKeys: ['aire-acondicionado'], order: 1 },
+        { name: 'Ascensores y puertas eléctricas', slug: 'mantenimiento-ascensores', icon: 'business', description: 'Mantenimiento de ascensores, portones y puertas automáticas', requiresRoute: false, requiresEquipment: true, equipmentTypeKeys: ['ascensor', 'puerta-electrica'], order: 2 },
+        { name: 'Bombas y compresores', slug: 'mantenimiento-bombas', icon: 'water', description: 'Bombas de agua, hidroneumáticos y compresores de aire', requiresRoute: false, requiresEquipment: true, equipmentTypeKeys: ['bomba-agua', 'compresor-aire'], order: 3 },
+        { name: 'Computadores y cámaras de seguridad', slug: 'mantenimiento-computo', icon: 'desktop', description: 'Mantenimiento de computadores, redes y CCTV', requiresRoute: false, requiresEquipment: true, equipmentTypeKeys: ['computador', 'cctv'], order: 4 },
+        { name: 'Vehículos', slug: 'mantenimiento-vehiculos', icon: 'car', description: 'Mantenimiento preventivo y reparaciones de vehículos', requiresRoute: false, requiresEquipment: true, equipmentTypeKeys: ['vehiculo'], order: 5 },
+        { name: 'Mantenimiento general', slug: 'mantenimiento-general', icon: 'construct', description: 'Mantenimiento preventivo y correctivo, reparaciones e instalaciones', requiresRoute: false, requiresEquipment: true, order: 9 },
       ],
     },
   ];
