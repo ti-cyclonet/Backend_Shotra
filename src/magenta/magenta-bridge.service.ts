@@ -105,7 +105,8 @@ export class MagentaBridgeService {
           title: r.title,
           description: r.description,
           category: r.category?.name,
-          scheduledAt: r.scheduledAt?.toISOString(),
+          // La fecha acordada (la que propuso el ofertante) o la de la solicitud.
+          scheduledAt: (contract.scheduledAt ?? r.scheduledAt)?.toISOString(),
           address: r.address ?? undefined,
           latitude: r.latitude ?? undefined,
           longitude: r.longitude ?? undefined,
@@ -142,8 +143,48 @@ export class MagentaBridgeService {
     }
   }
 
+  /**
+   * Avisa a Magenta que el contrato se canceló, para que cancele la OT del
+   * ofertante. Solo si Magenta creó una OT; si falla, el reintento lo repite.
+   */
+  async notifyCancelled(contractId: string): Promise<boolean> {
+    const contract = await this.prisma.serviceContract.findUnique({ where: { id: contractId } });
+    if (!contract || contract.status !== 'CANCELLED' || !contract.magentaWorkOrderCode || contract.magentaCancelSyncedAt) return false;
+    try {
+      const provider = await this.prisma.userProfile.findUnique({ where: { id: contract.providerId } });
+      const res = await fetch(`${this.base}/api/internal/shotra/contracts/${contract.id}/cancelled`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-internal-key': process.env.INTERNAL_API_KEY || '' },
+        body: JSON.stringify({
+          providerAuthorizaUserId: provider?.authorizaUserId,
+          reason: contract.cancelReason ?? undefined,
+          byRequester: contract.cancelledById === contract.requesterId,
+        }),
+        signal: AbortSignal.timeout(8000),
+      });
+      if (!res.ok) throw new Error(`Magenta respondió ${res.status}`);
+      await this.prisma.serviceContract.update({ where: { id: contract.id }, data: { magentaCancelSyncedAt: new Date() } });
+      return true;
+    } catch (err) {
+      this.logger.warn(`No se pudo avisar a Magenta la cancelación de ${contractId}: ${err instanceof Error ? err.message : err}`);
+      return false;
+    }
+  }
+
   @Cron('*/10 * * * *')
   async retryPending() {
+    const cancelled = await this.prisma.serviceContract.findMany({
+      where: {
+        status: 'CANCELLED',
+        magentaWorkOrderCode: { not: null },
+        magentaCancelSyncedAt: null,
+        cancelledAt: { gte: new Date(Date.now() - RETRY_WINDOW_DAYS * DAY_MS) },
+      },
+      select: { id: true },
+      take: 50,
+    });
+    for (const { id } of cancelled) await this.notifyCancelled(id);
+
     const pending = await this.prisma.serviceContract.findMany({
       where: {
         status: { in: ['SIGNED', 'IN_PROGRESS'] },
@@ -175,6 +216,8 @@ export class MagentaBridgeService {
       }
       return { status: contract.status, alreadyDelivered: true };
     }
+    // Se canceló mientras el técnico terminaba: Magenta deja de reintentar.
+    if (contract.status === 'CANCELLED') return { status: contract.status, cancelled: true };
     if (!['SIGNED', 'IN_PROGRESS'].includes(contract.status)) {
       throw new ConflictException(`El contrato está ${contract.status}: no se puede marcar como entregado`);
     }

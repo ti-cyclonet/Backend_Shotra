@@ -11,7 +11,8 @@ type NotificationType =
   | 'RATING_REVEALED'
   | 'NEW_MESSAGE'
   | 'REQUEST_EXPIRED'
-  | 'ROUTE_MATCH';
+  | 'ROUTE_MATCH'
+  | 'CONTRACT_CANCELLED';
 
 interface NotifyInput {
   profileId: string;

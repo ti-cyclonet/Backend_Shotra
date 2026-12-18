@@ -7,6 +7,16 @@ import { expiryReason } from '../requests/request-expiry';
 import { PROVIDER_REPUTATION_SELECT } from '../ratings/reputation';
 import { ROUTE_BUSY_CONTRACT } from '../routes/route-rules';
 
+/** Fecha propuesta: en el futuro (con 1 h de margen) y a menos de un año. */
+export function parseProposedAt(iso?: string, now = new Date()): Date | null {
+  if (!iso) return null;
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) throw new BadRequestException('La fecha propuesta no es válida');
+  if (at.getTime() < now.getTime() - 60 * 60 * 1000) throw new BadRequestException('La fecha propuesta ya pasó');
+  if (at.getTime() > now.getTime() + 365 * 24 * 60 * 60 * 1000) throw new BadRequestException('La fecha propuesta debe ser dentro del próximo año');
+  return at;
+}
+
 @Injectable()
 export class ProposalsService {
   constructor(
@@ -40,6 +50,8 @@ export class ProposalsService {
     if (request.requesterId === profile.id) {
       throw new BadRequestException('No puedes cotizar tu propia solicitud');
     }
+
+    const proposedAt = parseProposedAt(dto.proposedAt);
 
     // Verificar que no haya enviado propuesta ya
     const existing = await this.prisma.proposal.findFirst({
@@ -87,6 +99,7 @@ export class ProposalsService {
         price: dto.price,
         description: dto.description,
         estimatedTime: dto.estimatedTime,
+        proposedAt,
         imageIds,
         routeId: dto.routeId ?? null,
         status: 'PENDING',

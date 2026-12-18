@@ -1,4 +1,4 @@
-import { IsString, IsNumber, IsOptional, IsArray, ArrayMaxSize, Min } from 'class-validator';
+import { IsString, IsNumber, IsOptional, IsArray, ArrayMaxSize, Min, IsDateString } from 'class-validator';
 
 export class CreateProposalDto {
   @IsString()
@@ -14,6 +14,11 @@ export class CreateProposalDto {
   @IsOptional()
   @IsString()
   estimatedTime?: string;
+
+  /** Fecha y hora en que puede hacer el trabajo (ISO). Opcional. */
+  @IsOptional()
+  @IsDateString({}, { message: 'La fecha propuesta no es válida' })
+  proposedAt?: string;
 
   /** Hasta 3 ids de fotos de mi portafolio para mostrar en esta oferta puntual. */
   @IsOptional()

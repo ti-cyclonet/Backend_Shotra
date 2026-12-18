@@ -1,9 +1,13 @@
-import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
+import { ContractStatus } from '@prisma/client';
+import { Injectable, NotFoundException, BadRequestException, ForbiddenException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { CommissionsService, PlanKey } from '../commissions/commissions.service';
 import { RATING_WINDOW_DAYS, ratingDeadline } from '../ratings/reputation';
 import { MagentaBridgeService } from '../magenta/magenta-bridge.service';
+
+/** Estados en que el contrato aún se puede cancelar (antes de la entrega). */
+const CANCELLABLE = ['PENDING', 'SIGNED', 'IN_PROGRESS'] as ContractStatus[];
 
 @Injectable()
 export class ContractsService {
@@ -42,6 +46,7 @@ export class ContractsService {
         providerId: proposal.providerId,
         agreedPrice: proposal.price,
         currency: proposal.currency,
+        scheduledAt: proposal.proposedAt ?? proposal.request.scheduledAt ?? null,
         status: 'PENDING',
       },
       include: { request: { include: { category: true } }, proposal: true },
@@ -151,6 +156,48 @@ export class ContractsService {
       return signed;
     }
 
+    return updated;
+  }
+
+  /**
+   * Cancelar el contrato: cualquiera de las dos partes, con un motivo, mientras
+   * no se haya marcado entregado. No genera comisión. Se avisa a la otra parte
+   * y, si el ofertante lleva el trabajo en Magenta, se cancela su OT.
+   */
+  async cancel(userId: string, contractId: string, reason: string) {
+    const profile = await this.prisma.userProfile.findUnique({ where: { authorizaUserId: userId } });
+    if (!profile) throw new NotFoundException('Perfil no encontrado');
+    const contract = await this.prisma.serviceContract.findUnique({ where: { id: contractId } });
+    if (!contract) throw new NotFoundException('Contrato no encontrado');
+    const isRequester = contract.requesterId === profile.id;
+    if (!isRequester && contract.providerId !== profile.id) throw new ForbiddenException('No eres parte de este contrato');
+    if (contract.status === 'CANCELLED') return contract;
+    if (!CANCELLABLE.includes(contract.status)) {
+      throw new BadRequestException('El trabajo ya se marcó como entregado: no se puede cancelar el contrato');
+    }
+
+    const text = reason.trim().slice(0, 500);
+    const now = new Date();
+    const updated = await this.prisma.$transaction(async (tx) => {
+      // Condicional: si en el medio se marcó entregado, no se cancela.
+      const { count } = await tx.serviceContract.updateMany({
+        where: { id: contractId, status: { in: CANCELLABLE } },
+        data: { status: 'CANCELLED', cancelledAt: now, cancelledById: profile.id, cancelReason: text },
+      });
+      if (count === 0) throw new BadRequestException('El contrato cambió de estado; vuelve a cargarlo');
+      await tx.serviceRequest.update({ where: { id: contract.requestId }, data: { status: 'CANCELLED' } });
+      return tx.serviceContract.findUnique({ where: { id: contractId } });
+    });
+
+    await this.notifications.notify({
+      profileId: isRequester ? contract.providerId : contract.requesterId,
+      type: 'CONTRACT_CANCELLED',
+      title: 'Contrato cancelado',
+      body: `${profile.displayName} canceló "${contract.code}": ${text}`,
+      entityType: 'contract',
+      entityId: contractId,
+    });
+    void this.magenta.notifyCancelled(contractId);
     return updated;
   }
 

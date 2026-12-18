@@ -85,8 +85,8 @@ describe('MagentaBridgeService.delivered', () => {
     expect(notifications.notify).not.toHaveBeenCalled();
   });
 
-  it('un contrato cancelado no cambia', async () => {
-    const { service } = setup({ status: 'CANCELLED' });
+  it('un contrato en disputa no cambia', async () => {
+    const { service } = setup({ status: 'DISPUTED' });
     await expect(service.delivered('c-1', { providerAuthorizaUserId: PROVIDER_AUTH })).rejects.toBeInstanceOf(ConflictException);
   });
 
@@ -126,5 +126,55 @@ describe('MagentaBridgeService equipos', () => {
     const { service } = setup();
     const keys = (await service.equipmentTypes()).map((t) => t.key);
     expect(keys).toEqual(expect.arrayContaining(['aire-acondicionado', 'ascensor', 'compresor-aire', 'otro']));
+  });
+});
+
+describe('MagentaBridgeService.notifyCancelled', () => {
+  const realFetch = global.fetch;
+  afterEach(() => { global.fetch = realFetch; });
+  const cancelled = { status: 'CANCELLED', magentaWorkOrderCode: 'MGT-001-00007', magentaCancelSyncedAt: null, cancelReason: 'Ya lo arreglé', cancelledById: 'req-profile' };
+
+  it('avisa a Magenta la cancelación con el motivo y marca el aviso', async () => {
+    const fetchMock = jest.fn(async () => ({ ok: true, json: async () => ({}) }));
+    global.fetch = fetchMock as any;
+    const { service, updates } = setup(cancelled);
+    await expect(service.notifyCancelled('c-1')).resolves.toBe(true);
+    const [url, init] = fetchMock.mock.calls[0] as any;
+    expect(url).toMatch(/\/api\/internal\/shotra\/contracts\/c-1\/cancelled$/);
+    expect(JSON.parse(init.body)).toEqual({ providerAuthorizaUserId: PROVIDER_AUTH, reason: 'Ya lo arreglé', byRequester: true });
+    expect(updates[0].magentaCancelSyncedAt).toBeInstanceOf(Date);
+  });
+
+  it('no avisa si el ofertante no tenía OT en Magenta, ni dos veces', async () => {
+    const fetchMock = jest.fn();
+    global.fetch = fetchMock as any;
+    await expect(setup({ ...cancelled, magentaWorkOrderCode: null }).service.notifyCancelled('c-1')).resolves.toBe(false);
+    await expect(setup({ ...cancelled, magentaCancelSyncedAt: new Date() }).service.notifyCancelled('c-1')).resolves.toBe(false);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('si Magenta no responde, queda para el reintento', async () => {
+    global.fetch = jest.fn(async () => ({ ok: false, status: 503 })) as any;
+    const { service, updates } = setup(cancelled);
+    await expect(service.notifyCancelled('c-1')).resolves.toBe(false);
+    expect(updates).toHaveLength(0);
+  });
+
+  it('una entrega que llega de Magenta para un contrato cancelado no falla (deja de reintentar)', async () => {
+    const { service, updates } = setup({ status: 'CANCELLED' });
+    await expect(service.delivered('c-1', { providerAuthorizaUserId: PROVIDER_AUTH })).resolves.toEqual({ status: 'CANCELLED', cancelled: true });
+    expect(updates).toHaveLength(0);
+  });
+});
+
+describe('MagentaBridgeService con fecha acordada', () => {
+  const realFetch = global.fetch;
+  afterEach(() => { global.fetch = realFetch; });
+  it('envía a Magenta la fecha que propuso el ofertante en vez de la de la solicitud', async () => {
+    const fetchMock = jest.fn(async () => ({ ok: true, json: async () => ({}) }));
+    global.fetch = fetchMock as any;
+    const { service } = setup({ scheduledAt: new Date('2026-12-12T20:00:00Z') });
+    await service.notifyContract('c-1');
+    expect(JSON.parse((fetchMock.mock.calls[0] as any)[1].body).request.scheduledAt).toBe('2026-12-12T20:00:00.000Z');
   });
 });
