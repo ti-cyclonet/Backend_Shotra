@@ -280,6 +280,7 @@ model Proposal {
   currency      String   @default("COP")
   description   String   // propuesta de valor
   estimatedTime String?  // "2 horas", "3 días", etc.
+  proposedAt    DateTime? // fecha y hora en que el ofertante puede hacer el trabajo
   
   status        ProposalStatus @default(PENDING)
 
@@ -322,6 +323,8 @@ model ServiceContract {
 
   agreedPrice     Float
   currency        String   @default("COP")
+  // Fecha acordada: la que propuso el ofertante o, si no propuso, la de la solicitud
+  scheduledAt     DateTime?
   terms           String?  // términos adicionales
 
   // Firmas digitales

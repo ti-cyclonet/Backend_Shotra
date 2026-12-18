@@ -46,6 +46,7 @@ export class ContractsService {
         providerId: proposal.providerId,
         agreedPrice: proposal.price,
         currency: proposal.currency,
+        scheduledAt: proposal.proposedAt ?? proposal.request.scheduledAt ?? null,
         status: 'PENDING',
       },
       include: { request: { include: { category: true } }, proposal: true },
