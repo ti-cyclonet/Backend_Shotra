@@ -31,3 +31,15 @@ describe('parseProposedAt (fecha propuesta en la oferta)', () => {
     expect(() => parseProposedAt('mañana', now)).toThrow('no es válida');
   });
 });
+
+describe('assertRequestRules con subcategoría de mantenimiento', () => {
+  const aires = { requiresEquipment: true, equipmentTypeKeys: ['aire-acondicionado'] };
+  it('acepta los equipos de la subcategoría y "otro"', () => {
+    expect(() => assertRequestRules(aires, { equipmentTypeKey: 'aire-acondicionado' })).not.toThrow();
+    expect(() => assertRequestRules(aires, { equipmentTypeKey: 'otro' })).not.toThrow();
+  });
+  it('rechaza un equipo de otra subcategoría; sin lista (general) acepta cualquiera', () => {
+    expect(() => assertRequestRules(aires, { equipmentTypeKey: 'ascensor' })).toThrow('no corresponde');
+    expect(() => assertRequestRules({ requiresEquipment: true, equipmentTypeKeys: [] }, { equipmentTypeKey: 'ascensor' })).not.toThrow();
+  });
+});
