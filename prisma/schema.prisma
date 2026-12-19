@@ -188,6 +188,8 @@ model ServiceCategory {
   // Si la categoría es de mantenimiento: el solicitante elige el equipo (del
   // catálogo de Magenta) y Magenta crea la OT con la plantilla de ese equipo.
   requiresEquipment Boolean @default(false)
+  // Tipos de equipo de Magenta que aplican (claves); vacío = todos.
+  equipmentTypeKeys String[] @default([])
 
   skills      ProviderSkill[]
   requests    ServiceRequest[]
