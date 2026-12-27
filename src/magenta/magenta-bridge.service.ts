@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { PrismaService } from '../prisma/prisma.service';
+import { confirmationDueAt, dueLabel } from '../contracts/confirmation';
 import { NotificationsService } from '../notifications/notifications.service';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -210,7 +211,7 @@ export class MagentaBridgeService {
     }
     const reportUrl = typeof input.reportUrl === 'string' && /^https?:\/\//.test(input.reportUrl) ? input.reportUrl.slice(0, 500) : null;
 
-    if (['PENDING_CONFIRMATION', 'COMPLETED', 'EVALUATED'].includes(contract.status)) {
+    if (['PENDING_CONFIRMATION', 'DISPUTED', 'COMPLETED', 'EVALUATED'].includes(contract.status)) {
       if (reportUrl && !contract.deliveryReportUrl) {
         await this.prisma.serviceContract.update({ where: { id: contract.id }, data: { deliveryReportUrl: reportUrl } });
       }
@@ -224,11 +225,15 @@ export class MagentaBridgeService {
 
     const completedAt = input.completedAt ? new Date(input.completedAt) : new Date();
     const deliveredAt = Number.isNaN(completedAt.getTime()) || completedAt > new Date() ? new Date() : completedAt;
+    const dueAt = confirmationDueAt();
     const { count } = await this.prisma.serviceContract.updateMany({
       where: { id: contract.id, status: { in: ['SIGNED', 'IN_PROGRESS'] } },
       data: {
         status: 'PENDING_CONFIRMATION',
         providerCompletedAt: deliveredAt,
+        // El plazo cuenta desde que se le avisa al solicitante, no desde la OT
+        confirmationDueAt: dueAt,
+        confirmationReminders: 0,
         deliveryReportUrl: reportUrl,
         ...(input.workOrderCode ? { magentaWorkOrderCode: input.workOrderCode.slice(0, 40) } : {}),
       },
@@ -239,7 +244,7 @@ export class MagentaBridgeService {
       profileId: contract.requesterId,
       type: 'CONTRACT_COMPLETED',
       title: 'Trabajo terminado',
-      body: `${provider.displayName} terminó "${contract.code}"${reportUrl ? ' y te dejó el informe del trabajo' : ''}. Confirma que lo recibiste y registra el pago.`,
+      body: `${provider.displayName} terminó "${contract.code}"${reportUrl ? ' y te dejó el informe del trabajo' : ''}. Confirma que lo recibiste o reporta un problema antes del ${dueLabel(dueAt)}.`,
       entityType: 'contract',
       entityId: contract.id,
     });

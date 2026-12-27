@@ -129,6 +129,10 @@ enum NotificationType {
   REQUEST_EXPIRED    // tu publicación venció (sin ofertas, fecha pasada o sin elegir)
   ROUTE_MATCH        // hay un pedido sobre una ruta que publicaste
   CONTRACT_CANCELLED // la otra parte canceló el contrato
+  NEW_REQUEST        // solicitud nueva cerca, en una de tus habilidades
+  CONFIRM_REMINDER   // falta que confirmes la recepción de un servicio
+  CONTRACT_DISPUTED  // la otra parte reportó un problema
+  DISPUTE_RESOLVED   // el problema reportado se resolvió
 }
 
 // ─── Habilidades del ofertante ─────────────────────────────────────────────────
@@ -255,6 +259,8 @@ model ServiceRequest {
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
+  alertedProviders Int @default(0) // ofertantes cercanos avisados al publicarla
+
   @@map("service_requests")
 }
 
@@ -357,6 +363,13 @@ model ServiceContract {
   cancelledById   String?   // perfil que canceló
   cancelReason    String?
 
+  // Cierre automático: si el solicitante no confirma ni reporta un problema
+  // antes de confirmationDueAt, el contrato se completa solo (confirmation.ts)
+  confirmationDueAt     DateTime?
+  confirmationReminders Int       @default(0) // recordatorios ya enviados
+  autoConfirmedAt       DateTime? // se cerró por plazo, sin confirmación del solicitante
+  disputes              ContractDispute[]
+
   // Evaluaciones
   ratings         Rating[]
   transaction     Transaction?
@@ -365,7 +378,28 @@ model ServiceContract {
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
+  @@index([status, confirmationDueAt])
   @@map("service_contracts")
+}
+
+/// Problema reportado por una de las partes tras marcarse la entrega. Mientras
+/// está abierto (resolvedAt null) el contrato queda DISPUTED y no se cierra solo.
+model ContractDispute {
+  id             String    @id @default(uuid())
+  contractId     String
+  contract       ServiceContract @relation(fields: [contractId], references: [id], onDelete: Cascade)
+  openedById     String    // perfil que lo reportó
+  reason         String    // ver DISPUTE_REASONS en src/contracts/disputes.ts
+  description    String
+  resolution     String?   // WITHDRAWN | CONFIRMED | CANCELLED | SUPPORT_COMPLETED | SUPPORT_CANCELLED
+  resolutionNote String?
+  resolvedById   String?   // perfil que lo cerró
+  resolvedAt     DateTime?
+  createdAt      DateTime  @default(now())
+
+  @@index([contractId])
+  @@index([resolvedAt])
+  @@map("contract_disputes")
 }
 
 enum ContractStatus {

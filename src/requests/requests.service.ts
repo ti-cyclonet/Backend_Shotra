@@ -11,6 +11,7 @@ import {
 import { assertRequestRules } from './request-validation';
 import { RouteMatcherService } from '../routes/route-matcher.service';
 import { MagentaBridgeService } from '../magenta/magenta-bridge.service';
+import { RequestAlertsService } from './request-alerts.service';
 
 /** Adjunta el resumen de reputación (insignias, criterios, % recontratación). */
 function withProviderReputation<T extends Parameters<typeof providerReputation>[0]>(p: T | null) {
@@ -44,15 +45,18 @@ export class RequestsService {
     private readonly prisma: PrismaService,
     private readonly routeMatcher: RouteMatcherService,
     private readonly magenta: MagentaBridgeService,
+    private readonly alerts: RequestAlertsService,
   ) {}
 
   /**
-   * Cruza la solicitud con las rutas publicadas por ofertantes, sin hacer
-   * esperar la respuesta (el matcher nunca lanza). Aplica igual a los
-   * domicilios que publica InOut, que usan este mismo endpoint.
+   * Avisa a los ofertantes sin hacer esperar la respuesta (ninguno de los dos
+   * lanza): primero a quien tiene una ruta que pasa por ahí y luego a los
+   * demás ofertantes cercanos. Aplica igual a los domicilios de InOut, que
+   * usan este mismo endpoint.
    */
-  private matchRoutesInBackground(requestId: string) {
-    void this.routeMatcher.matchRequest(requestId);
+  private async announce(requestId: string, requiresRoute: boolean) {
+    if (requiresRoute) await this.routeMatcher.matchRequest(requestId);
+    await this.alerts.alertNearby(requestId);
   }
 
   /** Crear una solicitud de servicio */
@@ -119,7 +123,7 @@ export class RequestsService {
       },
       include: { category: true, requester: { select: { displayName: true, avatarUrl: true, averageRating: true } } },
     });
-    if (category.requiresRoute) this.matchRoutesInBackground(created.id);
+    void this.announce(created.id, category.requiresRoute);
     return created;
   }
 
@@ -358,7 +362,7 @@ export class RequestsService {
       },
       include: { category: true },
     });
-    if (updated.category.requiresRoute) this.matchRoutesInBackground(updated.id);
+    void this.announce(updated.id, updated.category.requiresRoute);
     return updated;
   }
 }
