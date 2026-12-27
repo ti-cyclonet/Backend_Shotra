@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException } from '@nestjs/common';
+import { BadRequestException } from '@nestjs/common';
 import { MagentaBridgeService } from './magenta-bridge.service';
 
 const PROVIDER_AUTH = '11111111-1111-4111-8111-111111111111';
@@ -86,8 +86,10 @@ describe('MagentaBridgeService.delivered', () => {
   });
 
   it('un contrato en disputa no cambia', async () => {
-    const { service } = setup({ status: 'DISPUTED' });
-    await expect(service.delivered('c-1', { providerAuthorizaUserId: PROVIDER_AUTH })).rejects.toBeInstanceOf(ConflictException);
+    // En disputa ya se había entregado: Magenta deja de reintentar
+    const { service, updates } = setup({ status: 'DISPUTED' });
+    await expect(service.delivered('c-1', { providerAuthorizaUserId: PROVIDER_AUTH })).resolves.toEqual({ status: 'DISPUTED', alreadyDelivered: true });
+    expect(updates).toHaveLength(0);
   });
 
   it('ignora un enlace que no es http(s)', async () => {

@@ -5,9 +5,27 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { CommissionsService, PlanKey } from '../commissions/commissions.service';
 import { RATING_WINDOW_DAYS, ratingDeadline } from '../ratings/reputation';
 import { MagentaBridgeService } from '../magenta/magenta-bridge.service';
+import { confirmationDueAt, dueLabel } from './confirmation';
+import { DisputeResolution } from './disputes';
 
 /** Estados en que el contrato aún se puede cancelar (antes de la entrega). */
 const CANCELLABLE = ['PENDING', 'SIGNED', 'IN_PROGRESS'] as ContractStatus[];
+
+type ContractRef = { id: string; code: string; requestId: string; requesterId: string; providerId: string; agreedPrice: number; currency: string; providerCompletedAt: Date | null };
+
+interface CompleteOptions {
+  /** Estados desde los que se permite cerrar. */
+  from: ContractStatus[];
+  /** Solo si el plazo ya venció (cierre automático). */
+  dueBefore?: Date;
+  /** Datos extra del contrato (quién confirmó o si fue por plazo). */
+  data?: { requesterConfirmedAt?: Date; autoConfirmedAt?: Date };
+  payment?: { method: any; amount: number; voucherUrl: string | null; note: string | null; declaredById: string };
+  /** Si había un problema abierto, cómo queda. */
+  resolution?: DisputeResolution;
+  by?: string | null;
+  note?: string;
+}
 
 @Injectable()
 export class ContractsService {
@@ -172,6 +190,24 @@ export class ContractsService {
     const isRequester = contract.requesterId === profile.id;
     if (!isRequester && contract.providerId !== profile.id) throw new ForbiddenException('No eres parte de este contrato');
     if (contract.status === 'CANCELLED') return contract;
+    // El solicitante reportó un problema y el ofertante acepta no cobrar
+    if (contract.status === 'DISPUTED') {
+      const open = await this.prisma.contractDispute.findFirst({ where: { contractId, resolvedAt: null } });
+      if (isRequester || open?.openedById !== contract.requesterId) {
+        throw new BadRequestException('Este contrato tiene un problema reportado: soporte lo está revisando');
+      }
+      const note = reason.trim().slice(0, 500);
+      const cancelled = await this.cancelDisputed(contract, { resolution: 'CANCELLED', by: profile.id, note });
+      await this.notifications.notify({
+        profileId: contract.requesterId,
+        type: 'DISPUTE_RESOLVED',
+        title: 'El ofertante canceló sin cobro',
+        body: `${profile.displayName} canceló "${contract.code}" por el problema que reportaste: ${note}`,
+        entityType: 'contract',
+        entityId: contractId,
+      });
+      return cancelled;
+    }
     if (!CANCELLABLE.includes(contract.status)) {
       throw new BadRequestException('El trabajo ya se marcó como entregado: no se puede cancelar el contrato');
     }
@@ -219,16 +255,20 @@ export class ContractsService {
       throw new BadRequestException('El contrato no está en un estado que permita marcar la entrega');
     }
 
-    const updated = await this.prisma.serviceContract.update({
-      where: { id: contractId },
-      data: { status: 'PENDING_CONFIRMATION', providerCompletedAt: new Date() },
+    const now = new Date();
+    const dueAt = confirmationDueAt(now);
+    const { count } = await this.prisma.serviceContract.updateMany({
+      where: { id: contractId, status: { in: ['SIGNED', 'IN_PROGRESS'] } },
+      data: { status: 'PENDING_CONFIRMATION', providerCompletedAt: now, confirmationDueAt: dueAt, confirmationReminders: 0 },
     });
+    if (count === 0) throw new BadRequestException('El contrato cambió de estado; vuelve a cargarlo');
+    const updated = await this.prisma.serviceContract.findUnique({ where: { id: contractId } });
 
     await this.notifications.notify({
       profileId: contract.requesterId,
       type: 'CONTRACT_COMPLETED',
       title: 'Confirma la recepción',
-      body: `El ofertante marcó "${contract.code}" como entregado. Confirma que lo recibiste y registra el pago.`,
+      body: `El ofertante marcó "${contract.code}" como entregado. Confirma que lo recibiste o reporta un problema antes del ${dueLabel(dueAt)}.`,
       entityType: 'contract',
       entityId: contractId,
     });
@@ -250,60 +290,33 @@ export class ContractsService {
       throw new BadRequestException('Solo el solicitante puede confirmar la recepción');
     }
     // Se permite confirmar cuando el ofertante ya marcó entrega, o incluso
-    // desde IN_PROGRESS/SIGNED (confirmación directa del solicitante).
-    if (!['PENDING_CONFIRMATION', 'SIGNED', 'IN_PROGRESS'].includes(contract.status)) {
+    // desde IN_PROGRESS/SIGNED (confirmación directa del solicitante). Con un
+    // problema abierto, solo si lo reportó él mismo: si lo reportó el ofertante
+    // (p. ej. no le pagaron), el solicitante no puede cerrarlo por su cuenta.
+    if (!['PENDING_CONFIRMATION', 'SIGNED', 'IN_PROGRESS', 'DISPUTED'].includes(contract.status)) {
       throw new BadRequestException('El contrato no está en un estado que permita confirmar la recepción');
+    }
+    if (contract.status === 'DISPUTED') {
+      const open = await this.prisma.contractDispute.findFirst({ where: { contractId, resolvedAt: null } });
+      if (open?.openedById !== profile.id) {
+        throw new BadRequestException('El ofertante reportó un problema con este servicio: debe retirarlo antes de que confirmes');
+      }
     }
 
     const now = new Date();
-
-    // Registrar la declaración de pago (idempotente por contrato)
-    const amount = typeof dto?.amount === 'number' && dto.amount > 0 ? dto.amount : contract.agreedPrice;
-    await this.prisma.paymentDeclaration.upsert({
-      where: { contractId },
-      update: {
+    const completed = await this.complete(contract, {
+      from: [contract.status],
+      data: { requesterConfirmedAt: now },
+      payment: {
         method: dto.method,
-        amount,
+        amount: typeof dto?.amount === 'number' && dto.amount > 0 ? dto.amount : contract.agreedPrice,
         voucherUrl: dto.voucherUrl ?? null,
         note: dto.note ?? null,
         declaredById: profile.id,
       },
-      create: {
-        contractId,
-        method: dto.method,
-        amount,
-        currency: contract.currency,
-        voucherUrl: dto.voucherUrl ?? null,
-        note: dto.note ?? null,
-        declaredById: profile.id,
-      },
-    });
-
-    const completed = await this.prisma.serviceContract.update({
-      where: { id: contractId },
-      data: {
-        status: 'COMPLETED',
-        requesterConfirmedAt: now,
-        // si el ofertante no había marcado entrega, se da por entregado al confirmar
-        providerCompletedAt: contract.providerCompletedAt ?? now,
-        completedAt: now,
-      },
-    });
-
-    // Propagar el avance al ServiceRequest: el trabajo quedó completado.
-    await this.prisma.serviceRequest.update({
-      where: { id: contract.requestId },
-      data: { status: 'COMPLETED' },
-    }).catch(() => undefined);
-
-    // El trabajo cuenta para el ofertante al completarse (no depende de que se califiquen)
-    await this.prisma.userProfile.update({
-      where: { id: contract.providerId },
-      data: { completedJobs: { increment: 1 } },
-    }).catch(() => undefined);
-
-    // Devengar la comisión SOLO ahora que ambas partes confirmaron.
-    await this.accrueCommissionForContract(contract, completed.completedAt ?? now);
+      resolution: 'CONFIRMED',
+      by: profile.id,
+    }, now);
 
     await this.notifications.notify({
       profileId: contract.providerId,
@@ -315,6 +328,98 @@ export class ContractsService {
     });
 
     return completed;
+  }
+
+  /**
+   * Cierra el contrato y devenga la comisión: la usan la confirmación del
+   * solicitante, el cierre por plazo y soporte. El cambio de estado es
+   * condicional para que dos cierres a la vez no cuenten el trabajo dos veces.
+   */
+  async complete(contract: ContractRef, opts: CompleteOptions, now = new Date()) {
+    await this.prisma.$transaction(async (tx) => {
+      const { count } = await tx.serviceContract.updateMany({
+        where: {
+          id: contract.id,
+          status: { in: opts.from },
+          ...(opts.dueBefore ? { confirmationDueAt: { lte: opts.dueBefore } } : {}),
+        },
+        data: {
+          status: 'COMPLETED',
+          // si el ofertante no había marcado entrega, se da por entregado ahora
+          providerCompletedAt: contract.providerCompletedAt ?? now,
+          completedAt: now,
+          confirmationDueAt: null,
+          ...opts.data,
+        },
+      });
+      if (count === 0) throw new BadRequestException('El contrato cambió de estado; vuelve a cargarlo');
+      if (opts.payment) {
+        await tx.paymentDeclaration.upsert({
+          where: { contractId: contract.id },
+          update: opts.payment,
+          create: { contractId: contract.id, currency: contract.currency, ...opts.payment },
+        });
+      }
+      if (opts.resolution) {
+        await tx.contractDispute.updateMany({
+          where: { contractId: contract.id, resolvedAt: null },
+          data: { resolvedAt: now, resolvedById: opts.by ?? null, resolution: opts.resolution, resolutionNote: opts.note ?? null },
+        });
+      }
+      await tx.serviceRequest.updateMany({ where: { id: contract.requestId }, data: { status: 'COMPLETED' } });
+      // El trabajo cuenta para el ofertante al completarse (no depende de que se califiquen)
+      await tx.userProfile.updateMany({ where: { id: contract.providerId }, data: { completedJobs: { increment: 1 } } });
+    });
+    await this.accrueCommissionForContract(contract, now);
+    return this.prisma.serviceContract.findUnique({ where: { id: contract.id } });
+  }
+
+  /**
+   * Cierre automático: venció el plazo sin que el solicitante confirmara ni
+   * reportara un problema. Devuelve false si justo antes cambió de estado.
+   */
+  async closeByDeadline(contract: ContractRef, now = new Date()): Promise<boolean> {
+    try {
+      await this.complete(contract, { from: ['PENDING_CONFIRMATION'], dueBefore: now, data: { autoConfirmedAt: now } }, now);
+    } catch (err) {
+      if (err instanceof BadRequestException) return false;
+      throw err;
+    }
+    const messages = {
+      [contract.requesterId]: `"${contract.code}" se cerró como recibido porque venció el plazo para confirmar.`,
+      [contract.providerId]: `"${contract.code}" se cerró porque el solicitante no respondió a tiempo.`,
+    };
+    for (const [profileId, body] of Object.entries(messages)) {
+      await this.notifications.notify({
+        profileId,
+        type: 'CONTRACT_COMPLETED',
+        title: 'Servicio cerrado',
+        body: `${body} Tienen ${RATING_WINDOW_DAYS} días para calificarse.`,
+        entityType: 'contract',
+        entityId: contract.id,
+      });
+    }
+    return true;
+  }
+
+  /** Cancela sin comisión un contrato con un problema abierto. */
+  async cancelDisputed(contract: ContractRef, opts: { resolution: DisputeResolution; by: string | null; note: string }) {
+    const now = new Date();
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const { count } = await tx.serviceContract.updateMany({
+        where: { id: contract.id, status: 'DISPUTED' },
+        data: { status: 'CANCELLED', cancelledAt: now, cancelledById: opts.by, cancelReason: opts.note.slice(0, 500) },
+      });
+      if (count === 0) throw new BadRequestException('El contrato cambió de estado; vuelve a cargarlo');
+      await tx.contractDispute.updateMany({
+        where: { contractId: contract.id, resolvedAt: null },
+        data: { resolvedAt: now, resolvedById: opts.by, resolution: opts.resolution, resolutionNote: opts.note },
+      });
+      await tx.serviceRequest.update({ where: { id: contract.requestId }, data: { status: 'CANCELLED' } });
+      return tx.serviceContract.findUnique({ where: { id: contract.id } });
+    });
+    void this.magenta.notifyCancelled(contract.id);
+    return updated;
   }
 
   /** Devenga la comisión del ofertante (best-effort, no rompe el flujo). */
@@ -365,6 +470,7 @@ export class ContractsService {
         ratings: true,
         transaction: true,
         paymentDeclaration: true,
+        disputes: { orderBy: { createdAt: 'desc' }, take: 1 },
       },
     });
     if (!contract) throw new NotFoundException('Contrato no encontrado');
@@ -375,8 +481,12 @@ export class ContractsService {
     // Opción B: cada quien ve la evaluación que hizo; la que recibió no se
     // muestra aquí (ni quién ni qué dijo): solo que ya cuenta en su reputación.
     // Los comentarios le llegan anónimos y agrupados en su perfil.
+    const { disputes, ...rest } = contract;
+    const isParty = !!viewer && [contract.requesterId, contract.providerId].includes(viewer.id);
     return {
-      ...contract,
+      ...rest,
+      // Último problema reportado: solo lo ven las partes
+      dispute: isParty ? disputes[0] ?? null : null,
       ratings: contract.ratings.filter((r) => viewer && r.authorId === viewer.id),
       receivedRatingCounted: !!viewer && contract.ratings.some((r) => r.targetId === viewer.id && !!r.revealedAt),
       ratingDeadline: ratingDeadline(contract.completedAt),

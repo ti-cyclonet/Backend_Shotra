@@ -12,7 +12,11 @@ type NotificationType =
   | 'NEW_MESSAGE'
   | 'REQUEST_EXPIRED'
   | 'ROUTE_MATCH'
-  | 'CONTRACT_CANCELLED';
+  | 'CONTRACT_CANCELLED'
+  | 'NEW_REQUEST'
+  | 'CONFIRM_REMINDER'
+  | 'CONTRACT_DISPUTED'
+  | 'DISPUTE_RESOLVED';
 
 interface NotifyInput {
   profileId: string;
