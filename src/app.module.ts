@@ -20,6 +20,7 @@ import { HealthModule } from './health/health.module';
 import { PushTokensModule } from './push-tokens/push-tokens.module';
 import { PortfolioModule } from './portfolio/portfolio.module';
 import { RoutesModule } from './routes/routes.module';
+import { SupportModule } from './support/support.module';
 
 @Module({
   imports: [
@@ -41,6 +42,7 @@ import { RoutesModule } from './routes/routes.module';
     PushTokensModule,
     PortfolioModule,
     RoutesModule,
+    SupportModule,
   ],
   providers: [
     { provide: APP_GUARD, useClass: JwtAuthGuard },

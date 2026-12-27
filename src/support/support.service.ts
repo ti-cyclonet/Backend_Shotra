@@ -1,0 +1,83 @@
+import { Injectable } from '@nestjs/common';
+import { PrismaService } from '../prisma/prisma.service';
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Mediana (null si no hay datos): un caso extremo no la distorsiona. */
+export function median(values: number[]): number | null {
+  if (!values.length) return null;
+  const s = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(s.length / 2);
+  return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
+}
+
+@Injectable()
+export class SupportService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  /** Problemas sin resolver, del más antiguo al más reciente, con las dos partes. */
+  async openDisputes() {
+    const rows = await this.prisma.contractDispute.findMany({
+      where: { resolvedAt: null },
+      orderBy: { createdAt: 'asc' },
+      take: 100,
+      include: {
+        contract: {
+          select: {
+            id: true, code: true, agreedPrice: true, requesterId: true, providerId: true, providerCompletedAt: true, deliveryReportUrl: true,
+            request: { select: { title: true, description: true, category: { select: { name: true } } } },
+            proposal: { select: { description: true } },
+          },
+        },
+      },
+    });
+    const ids = [...new Set(rows.flatMap((d) => [d.contract.requesterId, d.contract.providerId]))];
+    const people = await this.prisma.userProfile.findMany({ where: { id: { in: ids } }, select: { id: true, displayName: true, email: true, phone: true } });
+    const byId = new Map(people.map((p) => [p.id, p]));
+    return rows.map((d) => ({
+      ...d,
+      openedBy: d.openedById === d.contract.requesterId ? 'REQUESTER' : 'PROVIDER',
+      requester: byId.get(d.contract.requesterId) ?? null,
+      provider: byId.get(d.contract.providerId) ?? null,
+    }));
+  }
+
+  /** Embudo de los últimos `days` días: dónde se pierden los trabajos. */
+  async metrics(days: number, now = new Date()) {
+    const since = new Date(now.getTime() - days * DAY_MS);
+    const [requests, completed, autoClosed, cancelled, openDisputes, awaiting, stale, commission] = await Promise.all([
+      this.prisma.serviceRequest.findMany({
+        where: { createdAt: { gte: since }, status: { not: 'DRAFT' } },
+        select: { createdAt: true, alertedProviders: true, contract: { select: { id: true } }, proposals: { select: { createdAt: true } } },
+      }),
+      this.prisma.serviceContract.count({ where: { completedAt: { gte: since } } }),
+      this.prisma.serviceContract.count({ where: { autoConfirmedAt: { gte: since } } }),
+      this.prisma.serviceContract.count({ where: { cancelledAt: { gte: since } } }),
+      this.prisma.contractDispute.count({ where: { resolvedAt: null } }),
+      this.prisma.serviceContract.count({ where: { status: 'PENDING_CONFIRMATION' } }),
+      // Firmados hace más de 7 días que nadie marcó como entregados
+      this.prisma.serviceContract.count({ where: { status: { in: ['SIGNED', 'IN_PROGRESS'] }, startedAt: { lt: new Date(now.getTime() - 7 * DAY_MS) } } }),
+      this.prisma.commissionCharge.aggregate({ where: { createdAt: { gte: since }, status: { not: 'WAIVED' } }, _sum: { commissionAmount: true } }),
+    ]);
+
+    // Al volver a publicar se renueva createdAt: solo cuentan las ofertas de esa publicación
+    const waits = requests
+      .map((r) => r.proposals.map((p) => p.createdAt.getTime() - r.createdAt.getTime()).filter((ms) => ms >= 0))
+      .filter((w) => w.length)
+      .map((w) => Math.min(...w) / 60000);
+    const wait = median(waits);
+    return {
+      days,
+      requests: requests.length,
+      requestsAlerted: requests.filter((r) => r.alertedProviders > 0).length,
+      requestsWithOffer: waits.length,
+      medianMinutesToFirstOffer: wait === null ? null : Math.round(wait),
+      requestsHired: requests.filter((r) => r.contract).length,
+      contractsCompleted: completed,
+      contractsAutoClosed: autoClosed,
+      contractsCancelled: cancelled,
+      commissionAccrued: commission._sum.commissionAmount ?? 0,
+      now: { openDisputes, awaitingConfirmation: awaiting, signedWithoutDelivery: stale },
+    };
+  }
+}

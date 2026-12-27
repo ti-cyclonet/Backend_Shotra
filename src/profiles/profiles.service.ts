@@ -3,6 +3,18 @@ import { PrismaService } from '../prisma/prisma.service';
 import { providerReputation, requesterReputation } from '../ratings/reputation';
 import { CreateProfileDto, UpdateProfileDto, AddSkillDto } from './dto/create-profile.dto';
 
+/**
+ * Perfil sin datos privados: estas rutas son públicas (sin sesión), así que no
+ * deben llevar contacto, ubicación ni identificadores internos.
+ */
+export function publicProfile<T extends object>(profile: T) {
+  const {
+    email, phone, address, latitude, longitude, authorizaUserId, authorizaCommissionContractId,
+    ...rest
+  } = profile as any;
+  return rest as Omit<T, 'email' | 'phone' | 'address' | 'latitude' | 'longitude' | 'authorizaUserId' | 'authorizaCommissionContractId'>;
+}
+
 @Injectable()
 export class ProfilesService {
   constructor(private readonly prisma: PrismaService) {}
@@ -128,7 +140,7 @@ export class ProfilesService {
     });
     if (!profile) throw new NotFoundException('Perfil no encontrado');
     return {
-      ...profile,
+      ...publicProfile(profile),
       providerReputation: providerReputation(profile),
       requesterReputation: requesterReputation(profile),
     };
@@ -236,7 +248,7 @@ export class ProfilesService {
           Math.sin(dLat / 2) ** 2 +
           Math.cos(toRad(lat)) * Math.cos(toRad(p.latitude!)) * Math.sin(dLng / 2) ** 2;
         const distance = R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-        return { ...p, distance: Math.round(distance * 10) / 10 };
+        return { ...publicProfile(p), distance: Math.round(distance * 10) / 10 };
       })
       .filter((p) => p.distance <= radiusKm)
       .sort((a, b) => a.distance - b.distance);

@@ -1,12 +1,17 @@
 import { Controller, Get, Post, Patch, Param, Body } from '@nestjs/common';
 import { ContractsService } from './contracts.service';
+import { ContractDisputesService } from './contract-disputes.service';
+import { OpenDisputeDto } from './dto/open-dispute.dto';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { ConfirmReceiptDto } from './dto/confirm-receipt.dto';
 import { CancelContractDto } from './dto/cancel-contract.dto';
 
 @Controller('contracts')
 export class ContractsController {
-  constructor(private readonly contractsService: ContractsService) {}
+  constructor(
+    private readonly contractsService: ContractsService,
+    private readonly disputes: ContractDisputesService,
+  ) {}
 
   /** Generar contrato desde una propuesta aceptada */
   @Post('from-proposal/:proposalId')
@@ -42,6 +47,18 @@ export class ContractsController {
   @Patch(':id/deliver')
   markDelivered(@CurrentUser() user: any, @Param('id') id: string) {
     return this.contractsService.markDelivered(user.userId, id);
+  }
+
+  /** Reportar un problema (cualquiera de las partes) mientras está por confirmar */
+  @Post(':id/dispute')
+  openDispute(@CurrentUser() user: any, @Param('id') id: string, @Body() dto: OpenDisputeDto) {
+    return this.disputes.open(user.userId, id, dto);
+  }
+
+  /** Quien reportó el problema lo da por resuelto */
+  @Patch(':id/dispute/withdraw')
+  withdrawDispute(@CurrentUser() user: any, @Param('id') id: string) {
+    return this.disputes.withdraw(user.userId, id);
   }
 
   /** Paso 2 (solicitante): confirmar recepción + declarar el pago */

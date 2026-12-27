@@ -77,6 +77,43 @@ seed con el workaround de arriba.
 
 ---
 
+## Avisos, cierre automático y problemas
+
+**Solicitudes nuevas.** Al publicar (o volver a publicar) una solicitud se avisa
+a los ofertantes con "Listo para ganar" encendido, esa habilidad y ubicación
+guardada, si la solicitud queda dentro de su distancia (`serviceRadius`). En
+domicilios se mide desde la recogida. Máximo 30 ofertantes por solicitud y 10
+avisos por ofertante en 24 h. Quien ya recibió "Pedido en tu ruta" no recibe
+otro. Sin coordenadas en la solicitud no se avisa a nadie.
+
+**Cierre automático.** Al marcarse la entrega, el solicitante tiene 72 h para
+confirmar o reportar un problema (`confirmationDueAt`). Se le recuerda cuando
+faltan 48 h y 24 h. Si no responde, el contrato pasa a `COMPLETED` con
+`autoConfirmedAt` y devenga la comisión. Los contratos que ya estaban por
+confirmar al desplegar esto reciben el plazo completo desde ese momento.
+
+**Problemas.** Cualquiera de las partes puede reportar uno mientras el contrato
+está por confirmar: queda `DISPUTED`, no se cierra solo ni genera comisión.
+
+| Lo reportó | Cómo se resuelve |
+|---|---|
+| Solicitante | Lo retira, confirma la recepción, o el ofertante cancela sin cobro |
+| Ofertante | Lo retira (y entonces el solicitante puede confirmar) |
+| Cualquiera | Soporte lo completa (con comisión) o lo cancela (sin comisión) |
+
+**Soporte** (`/api/support/*` y la pantalla Soporte de la app): métricas y
+problemas abiertos. Solo entran los usuarios de `SHOTRA_SUPPORT_USER_IDS` (ids
+de Authoriza). No se usa el rol `adminShotra` porque lo tuvieron clientes del
+antiguo plan PRO.
+
+| Variable | Por defecto |
+|---|---|
+| `SHOTRA_SUPPORT_USER_IDS` | vacío: nadie es soporte |
+| `SHOTRA_CONFIRM_HOURS` | 72 (mínimo 24; si cambia, cambiar también los términos de la app) |
+| `SHOTRA_ALERT_MAX_PROVIDERS` / `SHOTRA_ALERT_MAX_PER_DAY` | 30 / 10 |
+
+---
+
 ## Sistema de comisiones (monetización)
 
 SHOTRA cobra una **comisión de intermediación al ofertante** por cada servicio
@@ -114,7 +151,7 @@ No se factura por servicio (una factura de $300 no es operativa). Las comisiones
 se **acumulan** y se facturan una vez al mes por ofertante.
 
 ```
-Contrato COMPLETED (ambas partes confirman)
+Contrato COMPLETED (ambas partes confirman, vence el plazo o lo cierra soporte)
    -> CommissionCharge { status: ACCRUED, periodKey: 'YYYY-MM' }
         │  (se acumula)
         ▼
