@@ -44,6 +44,8 @@ export interface ExpiryCandidate {
   createdAt: Date;
   expiresAt: Date | null;
   scheduledAt: Date | null;
+  /** Solicitud directa: al pasar este plazo se abre a los demás, no vence. */
+  invitedUntil?: Date | null;
   /** Ofertas vigentes (PENDING). */
   pendingProposals: number;
 }
@@ -55,6 +57,7 @@ export function expiryReason(r: ExpiryCandidate, now = new Date()): ExpiryReason
   const t = now.getTime();
   if (r.scheduledAt && r.scheduledAt.getTime() + cfg.scheduleGraceHours * HOUR <= t) return 'SCHEDULE_PASSED';
   if (r.pendingProposals === 0) {
+    if (r.invitedUntil) return null;
     const deadline = r.expiresAt ?? computeExpiresAt(r.createdAt, false, r.scheduledAt);
     return deadline.getTime() <= t ? 'NO_OFFERS' : null;
   }

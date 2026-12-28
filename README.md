@@ -114,6 +114,13 @@ antiguo plan PRO.
 
 ---
 
+## Volver a contratar y favoritos
+
+- `GET /favorites` lista los ofertantes que ya le completaron un trabajo al solicitante; `POST`/`DELETE /favorites/:providerId` los guarda o los quita. No se puede guardar ni invitar a nadie más.
+- **Solicitud directa:** `POST /requests` con `invitedProviderId`. Mientras `invitedUntil` tenga valor solo la ven las dos partes: no sale en el feed ni cruza con rutas, y nadie más puede ofertar.
+- Se abre a todos si el elegido la rechaza (`PATCH /requests/:id/decline`), si el solicitante no quiere esperar (`PATCH /requests/:id/open`) o si vence el plazo sin oferta: 24 h, 2 h si es urgente y nunca más de la mitad del tiempo que falta para la fecha del servicio (`SHOTRA_DIRECT_HOURS`, `SHOTRA_DIRECT_URGENT_HOURS`). Un cron la abre cada 5 minutos y le da un plazo completo para recibir ofertas.
+- `GET /requests/direct` son las que esperan la oferta del usuario en sesión.
+
 ## Sistema de comisiones (monetización)
 
 SHOTRA cobra una **comisión de intermediación al ofertante** por cada servicio
