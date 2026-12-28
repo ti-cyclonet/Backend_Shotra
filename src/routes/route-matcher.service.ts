@@ -185,7 +185,7 @@ export class RouteMatcherService {
         include: { category: { select: { requiresRoute: true } } },
       });
       if (!req || !req.category.requiresRoute) return 0;
-      if (!['PUBLISHED', 'IN_PROPOSALS'].includes(req.status)) return 0;
+      if (req.invitedUntil || !['PUBLISHED', 'IN_PROPOSALS'].includes(req.status)) return 0;
       if (req.originLatitude == null || req.originLongitude == null || req.latitude == null || req.longitude == null) return 0;
       const row: RequestRow = {
         id: req.id,
@@ -201,12 +201,12 @@ export class RouteMatcherService {
         longitude: req.longitude,
       };
 
-      const candidates = await this.candidateRoutes({
+      const candidates = (await this.candidateRoutes({
         pickup: { lat: row.originLatitude, lng: row.originLongitude },
         dropoff: { lat: row.latitude, lng: row.longitude },
         excludeProfileId: req.requesterId,
         categoryId: req.categoryId,
-      });
+      })).filter((c) => c.providerId !== req.invitedProviderId); // ya se le envió directamente
       if (!candidates.length) return 0;
 
       // Ya cruzadas (no se repite el aviso) y ofertantes que ya ofertaron
@@ -290,6 +290,7 @@ export class RouteMatcherService {
           AND r.geom IS NOT NULL
           AND c."requiresRoute" = true
           AND q.status::text IN ('PUBLISHED', 'IN_PROPOSALS')
+          AND q."invitedUntil" IS NULL
           AND q."originLatitude" IS NOT NULL AND q."originLongitude" IS NOT NULL
           AND q.latitude IS NOT NULL AND q.longitude IS NOT NULL
           AND q."requesterId" <> r."providerId"

@@ -14,6 +14,10 @@ export class CreateRequestDto {
   @IsOptional() @IsString() @MaxLength(120)
   equipmentLocation?: string;
 
+  // "Volver a contratar": se envía primero solo a este ofertante (id de perfil)
+  @IsOptional() @IsString()
+  invitedProviderId?: string;
+
   @IsString()
   categoryId: string;
 

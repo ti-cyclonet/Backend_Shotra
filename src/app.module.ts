@@ -21,6 +21,7 @@ import { PushTokensModule } from './push-tokens/push-tokens.module';
 import { PortfolioModule } from './portfolio/portfolio.module';
 import { RoutesModule } from './routes/routes.module';
 import { SupportModule } from './support/support.module';
+import { FavoritesModule } from './favorites/favorites.module';
 
 @Module({
   imports: [
@@ -43,6 +44,7 @@ import { SupportModule } from './support/support.module';
     PortfolioModule,
     RoutesModule,
     SupportModule,
+    FavoritesModule,
   ],
   providers: [
     { provide: APP_GUARD, useClass: JwtAuthGuard },
