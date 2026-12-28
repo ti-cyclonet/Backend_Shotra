@@ -4,6 +4,7 @@ import { CreateProposalDto } from './dto/create-proposal.dto';
 import { ContractsService } from '../contracts/contracts.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { expiryReason } from '../requests/request-expiry';
+import { canSeeRequest } from '../requests/direct-request';
 import { PROVIDER_REPUTATION_SELECT } from '../ratings/reputation';
 import { ROUTE_BUSY_CONTRACT } from '../routes/route-rules';
 
@@ -37,7 +38,7 @@ export class ProposalsService {
     const request = await this.prisma.serviceRequest.findUnique({
       where: { id: dto.requestId },
     });
-    if (!request) throw new NotFoundException('Solicitud no encontrada');
+    if (!request || !canSeeRequest(request, profile.id)) throw new NotFoundException('Solicitud no encontrada');
     if (!['PUBLISHED', 'IN_PROPOSALS'].includes(request.status)) {
       throw new BadRequestException('Esta solicitud ya no acepta propuestas');
     }

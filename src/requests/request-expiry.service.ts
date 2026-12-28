@@ -31,7 +31,7 @@ export class RequestExpiryService {
       const open = await this.prisma.serviceRequest.findMany({
         where: { status: { in: ['PUBLISHED', 'IN_PROPOSALS'] } },
         select: {
-          id: true, title: true, status: true, createdAt: true, expiresAt: true, scheduledAt: true, requesterId: true,
+          id: true, title: true, status: true, createdAt: true, expiresAt: true, scheduledAt: true, invitedUntil: true, requesterId: true,
           proposals: { where: { status: 'PENDING' }, select: { id: true, providerId: true } },
         },
       });

@@ -1,12 +1,16 @@
 import { Controller, Get, Post, Patch, Body, Param, Query } from '@nestjs/common';
 import { RequestsService } from './requests.service';
+import { RequestDispatchService } from './request-dispatch.service';
 import { CreateRequestDto } from './dto/create-request.dto';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { Public } from '../auth/decorators/public.decorator';
 
 @Controller('requests')
 export class RequestsController {
-  constructor(private readonly requestsService: RequestsService) {}
+  constructor(
+    private readonly requestsService: RequestsService,
+    private readonly dispatch: RequestDispatchService,
+  ) {}
 
   /** Crear una solicitud de servicio */
   @Post()
@@ -18,6 +22,12 @@ export class RequestsController {
   @Get('mine')
   findMine(@CurrentUser() user: any) {
     return this.requestsService.findMyRequests(user.userId);
+  }
+
+  /** Solicitudes que un cliente anterior me envió solo a mí */
+  @Get('direct')
+  findDirect(@CurrentUser() user: any) {
+    return this.dispatch.directFor(user.userId);
   }
 
   /** Feed de solicitudes publicadas (para ofertantes) */
@@ -47,6 +57,18 @@ export class RequestsController {
   @Patch(':id/republish')
   republish(@CurrentUser() user: any, @Param('id') id: string, @Body('scheduledAt') scheduledAt?: string) {
     return this.requestsService.republish(user.userId, id, scheduledAt);
+  }
+
+  /** Ofertante elegido: no puedo tomarla (se abre a los demás) */
+  @Patch(':id/decline')
+  decline(@CurrentUser() user: any, @Param('id') id: string) {
+    return this.dispatch.decline(user.userId, id);
+  }
+
+  /** Solicitante: abrir ya a todos una solicitud directa */
+  @Patch(':id/open')
+  open(@CurrentUser() user: any, @Param('id') id: string) {
+    return this.dispatch.openByRequester(user.userId, id);
   }
 
   /** Cancelar solicitud */

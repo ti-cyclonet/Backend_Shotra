@@ -9,9 +9,9 @@ import {
   requesterReputation,
 } from '../ratings/reputation';
 import { assertRequestRules } from './request-validation';
-import { RouteMatcherService } from '../routes/route-matcher.service';
 import { MagentaBridgeService } from '../magenta/magenta-bridge.service';
-import { RequestAlertsService } from './request-alerts.service';
+import { RequestDispatchService } from './request-dispatch.service';
+import { canSeeRequest, directUntil } from './direct-request';
 
 /** Adjunta el resumen de reputación (insignias, criterios, % recontratación). */
 function withProviderReputation<T extends Parameters<typeof providerReputation>[0]>(p: T | null) {
@@ -43,23 +43,10 @@ function closesAt(r: { createdAt: Date; expiresAt: Date | null; scheduledAt: Dat
 export class RequestsService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly routeMatcher: RouteMatcherService,
     private readonly magenta: MagentaBridgeService,
-    private readonly alerts: RequestAlertsService,
+    private readonly dispatch: RequestDispatchService,
   ) {}
 
-  /**
-   * Avisa a los ofertantes sin hacer esperar la respuesta (ninguno de los dos
-   * lanza): primero a quien tiene una ruta que pasa por ahí y luego a los
-   * demás ofertantes cercanos. Aplica igual a los domicilios de InOut, que
-   * usan este mismo endpoint.
-   */
-  private async announce(requestId: string, requiresRoute: boolean) {
-    if (requiresRoute) await this.routeMatcher.matchRequest(requestId);
-    await this.alerts.alertNearby(requestId);
-  }
-
-  /** Crear una solicitud de servicio */
   /** Equipo de la solicitud con el nombre del catálogo de Magenta (clave desconocida → "Otro"). */
   private async equipmentOf(dto: CreateRequestDto) {
     const catalog = await this.magenta.equipmentTypes();
@@ -75,6 +62,7 @@ export class RequestsService {
     };
   }
 
+  /** Crear una solicitud de servicio */
   async create(userId: string, dto: CreateRequestDto) {
     // Obtener el perfil del solicitante
     const profile = await this.prisma.userProfile.findUnique({
@@ -89,6 +77,7 @@ export class RequestsService {
     if (!category) throw new NotFoundException('Categoría no encontrada');
     // Delivery: dirección de destino obligatoria; mantenimiento: equipo; presupuesto coherente
     assertRequestRules(category, dto);
+    if (dto.invitedProviderId) await this.dispatch.assertInvitable(profile.id, dto.invitedProviderId, dto.categoryId);
     const equipment = category.requiresEquipment ? await this.equipmentOf(dto) : null;
 
     // Vence si no recibe ofertas: 48 h (24 h si es urgente) y nunca después
@@ -119,11 +108,15 @@ export class RequestsService {
         scheduledAt,
         isUrgent: dto.isUrgent || false,
         expiresAt,
+        ...(dto.invitedProviderId
+          ? { invitedProviderId: dto.invitedProviderId, invitedUntil: directUntil(new Date(), !!dto.isUrgent, scheduledAt) }
+          : {}),
         status: 'PUBLISHED',
       },
       include: { category: true, requester: { select: { displayName: true, avatarUrl: true, averageRating: true } } },
     });
-    void this.announce(created.id, category.requiresRoute);
+    // Sin hacer esperar la respuesta. Aplica igual a los domicilios de InOut, que usan este endpoint
+    void this.dispatch.announce(created.id);
     return created;
   }
 
@@ -134,7 +127,8 @@ export class RequestsService {
     // ofertas, pero abierta). Se EXCLUYEN las que ya no reciben ofertas:
     // ACCEPTED, IN_PROGRESS, PENDING_CONFIRMATION, COMPLETED, EVALUATED,
     // CANCELLED, EXPIRED, DRAFT.
-    const where: any = { status: { in: ['PUBLISHED', 'IN_PROPOSALS'] } };
+    // Las directas tampoco: solo las ve el ofertante elegido (GET /requests/direct).
+    const where: any = { status: { in: ['PUBLISHED', 'IN_PROPOSALS'] }, invitedUntil: null };
 
     if (filters.categorySlug) {
       where.category = { slug: filters.categorySlug };
@@ -156,7 +150,7 @@ export class RequestsService {
     const requests = raw
       .filter((r) => !expiryReason({ ...r, pendingProposals: r.proposals.length }, now))
       .slice(0, 50)
-      .map(({ proposals, ...r }) => ({
+      .map(({ proposals, invitedProviderId, ...r }) => ({
         ...r,
         requester: withRequesterReputation(r.requester),
         closesAt: closesAt(r, proposals.length),
@@ -203,6 +197,7 @@ export class RequestsService {
         // estado REAL del ciclo (firmado, completado, evaluado) aunque el
         // request.status vaya un paso atrás.
         contract: { select: { id: true, code: true, status: true } },
+        invitedProvider: { select: { displayName: true } },
       },
       orderBy: { createdAt: 'desc' },
     });
@@ -228,6 +223,7 @@ export class RequestsService {
       where: { id: requestId },
       include: {
         category: true,
+        invitedProvider: { select: { id: true, displayName: true } },
         requester: { select: { id: true, displayName: true, avatarUrl: true, averageRating: true, city: true, ...REQUESTER_REPUTATION_SELECT } },
         proposals: {
           include: {
@@ -248,7 +244,15 @@ export class RequestsService {
     const viewer = viewerUserId
       ? await this.prisma.userProfile.findUnique({ where: { authorizaUserId: viewerUserId }, select: { id: true } })
       : null;
+    if (!canSeeRequest(request, viewer?.id)) throw new NotFoundException('Solicitud no encontrada');
     const isRequester = !!viewer && viewer.id === request.requesterId;
+    const isInvited = !!viewer && viewer.id === request.invitedProviderId;
+    (request as any).isInvited = isInvited;
+    // A quién se le ofreció primero solo lo saben las dos partes
+    if (!isRequester && !isInvited) {
+      request.invitedProvider = null;
+      request.invitedProviderId = null;
+    }
     const proposalsCount = request.proposals.length;
     if (!isRequester) {
       (request as any).proposals = request.proposals.filter((p) => viewer && p.providerId === viewer.id);
@@ -359,10 +363,12 @@ export class RequestsService {
         // Vuelve a aparecer arriba en el feed, con un plazo completo
         createdAt: new Date(),
         expiresAt: computeExpiresAt(new Date(), request.isUrgent, scheduledAt),
+        // Si nunca llegó a abrirse, vuelve a ir primero al ofertante elegido
+        ...(request.invitedUntil ? { invitedUntil: directUntil(new Date(), request.isUrgent, scheduledAt) } : {}),
       },
       include: { category: true },
     });
-    void this.announce(updated.id, updated.category.requiresRoute);
+    void this.dispatch.announce(updated.id);
     return updated;
   }
 }

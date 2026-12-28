@@ -62,6 +62,9 @@ model UserProfile {
   // Relaciones
   skills          ProviderSkill[]
   requestsMade    ServiceRequest[]  @relation("Requester")
+  directRequests  ServiceRequest[]  @relation("InvitedProvider")
+  favorites       FavoriteProvider[] @relation("FavoriteOwner")
+  favoritedBy     FavoriteProvider[] @relation("FavoriteTarget")
   proposalsMade   Proposal[]
   ratingsGiven    Rating[]          @relation("RatingAuthor")
   ratingsReceived Rating[]          @relation("RatingTarget")
@@ -75,6 +78,19 @@ model UserProfile {
   updatedAt       DateTime @updatedAt
 
   @@map("user_profiles")
+}
+
+// ─── Ofertantes favoritos del solicitante (solo quien ya le completó un trabajo) ─
+model FavoriteProvider {
+  id          String      @id @default(uuid())
+  requesterId String
+  requester   UserProfile @relation("FavoriteOwner", fields: [requesterId], references: [id], onDelete: Cascade)
+  providerId  String
+  provider    UserProfile @relation("FavoriteTarget", fields: [providerId], references: [id], onDelete: Cascade)
+  createdAt   DateTime    @default(now())
+
+  @@unique([requesterId, providerId])
+  @@map("favorite_providers")
 }
 
 // ─── Notificaciones (novedades para el usuario) ────────────────────────────────
@@ -133,6 +149,8 @@ enum NotificationType {
   CONFIRM_REMINDER   // falta que confirmes la recepción de un servicio
   CONTRACT_DISPUTED  // la otra parte reportó un problema
   DISPUTE_RESOLVED   // el problema reportado se resolvió
+  DIRECT_REQUEST     // un cliente anterior te envió una solicitud solo a ti
+  REQUEST_OPENED     // tu solicitud directa se abrió a los demás ofertantes
 }
 
 // ─── Habilidades del ofertante ─────────────────────────────────────────────────
@@ -260,6 +278,14 @@ model ServiceRequest {
   updatedAt       DateTime @updatedAt
 
   alertedProviders Int @default(0) // ofertantes cercanos avisados al publicarla
+
+  // Solicitud directa ("Volver a contratar"): mientras invitedUntil tenga valor
+  // solo la ven el solicitante y el ofertante elegido (direct-request.ts)
+  invitedProviderId String?
+  invitedProvider   UserProfile? @relation("InvitedProvider", fields: [invitedProviderId], references: [id])
+  invitedUntil      DateTime?
+
+  @@index([invitedProviderId])
 
   @@map("service_requests")
 }

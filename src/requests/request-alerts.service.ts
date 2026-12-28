@@ -22,7 +22,7 @@ export class RequestAlertsService {
   async alertNearby(requestId: string, now = new Date()): Promise<number> {
     try {
       const request = await this.prisma.serviceRequest.findUnique({ where: { id: requestId }, include: { category: true } });
-      if (!request || !['PUBLISHED', 'IN_PROPOSALS'].includes(request.status)) return 0;
+      if (!request || request.invitedUntil || !['PUBLISHED', 'IN_PROPOSALS'].includes(request.status)) return 0;
 
       // Quien ya recibió "Pedido en tu ruta" por esta solicitud no recibe otro aviso
       const viaRoute = await this.prisma.routeMatch.findMany({
@@ -33,7 +33,8 @@ export class RequestAlertsService {
         where: {
           isProvider: true,
           isAvailable: true,
-          id: { notIn: [request.requesterId, ...viaRoute.map((m) => m.route.providerId)] },
+          // Al ofertante elegido ya se le había enviado directamente
+          id: { notIn: [request.requesterId, ...(request.invitedProviderId ? [request.invitedProviderId] : []), ...viaRoute.map((m) => m.route.providerId)] },
           skills: { some: { categoryId: request.categoryId } },
         },
         select: { id: true, latitude: true, longitude: true, serviceRadius: true },
