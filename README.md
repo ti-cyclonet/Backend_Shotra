@@ -121,6 +121,14 @@ antiguo plan PRO.
 - Se abre a todos si el elegido la rechaza (`PATCH /requests/:id/decline`), si el solicitante no quiere esperar (`PATCH /requests/:id/open`) o si vence el plazo sin oferta: 24 h, 2 h si es urgente y nunca más de la mitad del tiempo que falta para la fecha del servicio (`SHOTRA_DIRECT_HOURS`, `SHOTRA_DIRECT_URGENT_HOURS`). Un cron la abre cada 5 minutos y le da un plazo completo para recibir ofertas.
 - `GET /requests/direct` son las que esperan la oferta del usuario en sesión.
 
+## Preguntas antes de ofertar
+
+- **Preguntar:** `POST /requests/:id/questions` con `question`. Solo ofertantes, mientras la solicitud esté abierta y hasta 3 por solicitud.
+- **Responder:** `PATCH /requests/:id/questions/:questionId` con `answer`. Solo el solicitante, una vez: la respuesta no se edita porque hay ofertas que se apoyan en ella.
+- **Quién ve qué** (`GET /requests/:id/questions`): sin respuesta, solo quien preguntó y el solicitante. Respondida, todos los que pueden ver la solicitud, sin saber quién preguntó.
+- **Contacto:** se rechazan teléfonos, correos, usuarios de redes y enlaces (`request-questions.ts`).
+- **Avisos:** `NEW_QUESTION` al solicitante; `QUESTION_ANSWERED` a quien preguntó y a quienes tienen una oferta pendiente.
+
 ## Sistema de comisiones (monetización)
 
 SHOTRA cobra una **comisión de intermediación al ofertante** por cada servicio

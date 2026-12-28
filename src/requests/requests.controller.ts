@@ -1,6 +1,8 @@
 import { Controller, Get, Post, Patch, Body, Param, Query } from '@nestjs/common';
 import { RequestsService } from './requests.service';
 import { RequestDispatchService } from './request-dispatch.service';
+import { RequestQuestionsService } from './request-questions.service';
+import { AnswerQuestionDto, AskQuestionDto } from './dto/question.dto';
 import { CreateRequestDto } from './dto/create-request.dto';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { Public } from '../auth/decorators/public.decorator';
@@ -10,6 +12,7 @@ export class RequestsController {
   constructor(
     private readonly requestsService: RequestsService,
     private readonly dispatch: RequestDispatchService,
+    private readonly questions: RequestQuestionsService,
   ) {}
 
   /** Crear una solicitud de servicio */
@@ -51,6 +54,24 @@ export class RequestsController {
   @Get(':id')
   findOne(@CurrentUser() user: any, @Param('id') id: string) {
     return this.requestsService.findOne(id, user?.userId);
+  }
+
+  /** Preguntas que puedo ver y cuántas me quedan por hacer */
+  @Get(':id/questions')
+  listQuestions(@CurrentUser() user: any, @Param('id') id: string) {
+    return this.questions.list(user?.userId, id);
+  }
+
+  /** Ofertante: preguntar antes de ofertar */
+  @Post(':id/questions')
+  ask(@CurrentUser() user: any, @Param('id') id: string, @Body() dto: AskQuestionDto) {
+    return this.questions.ask(user.userId, id, dto.question);
+  }
+
+  /** Solicitante: responder (la ven todos los ofertantes) */
+  @Patch(':id/questions/:questionId')
+  answer(@CurrentUser() user: any, @Param('id') id: string, @Param('questionId') questionId: string, @Body() dto: AnswerQuestionDto) {
+    return this.questions.answer(user.userId, id, questionId, dto.answer);
   }
 
   /** Volver a publicar una solicitud vencida (opcional: nueva fecha de servicio) */

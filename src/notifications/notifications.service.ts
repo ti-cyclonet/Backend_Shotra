@@ -18,7 +18,9 @@ type NotificationType =
   | 'CONTRACT_DISPUTED'
   | 'DISPUTE_RESOLVED'
   | 'DIRECT_REQUEST'
-  | 'REQUEST_OPENED';
+  | 'REQUEST_OPENED'
+  | 'NEW_QUESTION'
+  | 'QUESTION_ANSWERED';
 
 interface NotifyInput {
   profileId: string;

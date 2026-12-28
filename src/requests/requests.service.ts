@@ -191,7 +191,7 @@ export class RequestsService {
       where: { requesterId: profile.id },
       include: {
         category: true,
-        _count: { select: { proposals: true } },
+        _count: { select: { proposals: true, questions: { where: { answer: null } } } },
         proposals: { where: { status: 'PENDING' }, select: { id: true } },
         // Incluir el contrato (si existe) para que el cliente pueda mostrar el
         // estado REAL del ciclo (firmado, completado, evaluado) aunque el
@@ -206,6 +206,7 @@ export class RequestsService {
     const now = new Date();
     return list.map(({ proposals, ...r }) => ({
       ...r,
+      pendingQuestions: r._count.questions,
       pendingProposals: proposals.length,
       closesAt: ['PUBLISHED', 'IN_PROPOSALS'].includes(r.status) ? closesAt(r, proposals.length) : null,
       expiredNow: !!expiryReason({ ...r, pendingProposals: proposals.length }, now),

@@ -139,7 +139,7 @@ export class RequestDispatchService {
   private async openToAll(requestId: string, reason: OpenReason, now = new Date()): Promise<boolean> {
     const r = await this.prisma.serviceRequest.findUnique({
       where: { id: requestId },
-      include: { invitedProvider: { select: { displayName: true } } },
+      include: { invitedProvider: { select: { displayName: true } }, _count: { select: { questions: true } } },
     });
     if (!r) return false;
     const { count } = await this.prisma.serviceRequest.updateMany({
@@ -158,7 +158,7 @@ export class RequestDispatchService {
       await this.notifications.notify({
         profileId: r.requesterId,
         type: 'REQUEST_OPENED',
-        title: reason === 'DECLINED' ? `${who} no puede esta vez` : `${who} no respondió a tiempo`,
+        title: reason === 'DECLINED' ? `${who} no puede esta vez` : r._count.questions ? `${who} aún no envía su oferta` : `${who} no respondió a tiempo`,
         body: `Abrimos "${r.title}" a los demás ofertantes para que no te quedes sin el servicio.`,
         entityType: 'request',
         entityId: r.id,
