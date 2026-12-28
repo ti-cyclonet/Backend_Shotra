@@ -65,6 +65,7 @@ model UserProfile {
   directRequests  ServiceRequest[]  @relation("InvitedProvider")
   favorites       FavoriteProvider[] @relation("FavoriteOwner")
   favoritedBy     FavoriteProvider[] @relation("FavoriteTarget")
+  questions       RequestQuestion[]
   proposalsMade   Proposal[]
   ratingsGiven    Rating[]          @relation("RatingAuthor")
   ratingsReceived Rating[]          @relation("RatingTarget")
@@ -151,6 +152,8 @@ enum NotificationType {
   DISPUTE_RESOLVED   // el problema reportado se resolvió
   DIRECT_REQUEST     // un cliente anterior te envió una solicitud solo a ti
   REQUEST_OPENED     // tu solicitud directa se abrió a los demás ofertantes
+  NEW_QUESTION       // un ofertante preguntó algo sobre tu solicitud
+  QUESTION_ANSWERED  // respondieron una pregunta de una solicitud que te interesa
 }
 
 // ─── Habilidades del ofertante ─────────────────────────────────────────────────
@@ -273,6 +276,7 @@ model ServiceRequest {
   contract        ServiceContract?
   messages        Message[]
   routeMatches    RouteMatch[]
+  questions       RequestQuestion[]
 
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
@@ -300,6 +304,24 @@ enum RequestStatus {
   EVALUATED      // se hicieron las evaluaciones
   CANCELLED
   EXPIRED
+}
+
+// ─── Preguntas antes de ofertar ────────────────────────────────────────────────
+// Sin respuesta solo la ven quien preguntó y el solicitante (request-questions.ts)
+model RequestQuestion {
+  id         String         @id @default(uuid())
+  requestId  String
+  request    ServiceRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  askerId    String
+  asker      UserProfile    @relation(fields: [askerId], references: [id], onDelete: Cascade)
+  question   String
+  answer     String?
+  answeredAt DateTime?
+  createdAt  DateTime       @default(now())
+
+  @@index([requestId])
+  @@index([askerId])
+  @@map("request_questions")
 }
 
 // ─── Propuesta / Cotización ────────────────────────────────────────────────────
