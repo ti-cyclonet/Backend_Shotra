@@ -15,6 +15,8 @@ jobs:
           username: ec2-user
           key: ${{ secrets.EC2_SSH_KEY }}
           script: |
+            # Sin esto un paso fallido seguía de largo y el despliegue salía en verde
+            set -e
             echo "📦 Pulling latest code..."
             cd /opt/cyclonet/Shotra/Backend_Shotra
             git pull origin master
@@ -22,7 +24,14 @@ jobs:
             echo "🔨 Building and deploying..."
             cd /opt/cyclonet/deploy
             docker-compose -f docker-compose.prod.yml build shotra-api
-            docker-compose -f docker-compose.prod.yml up -d shotra-api
+            # --no-deps: no recrear Authoriza, que puede estar desplegándose a la vez
+            docker-compose -f docker-compose.prod.yml up -d --no-deps shotra-api
+            built=$(docker image inspect -f '{{.Id}}' deploy-shotra-api:latest)
+            running=$(docker inspect -f '{{.Image}}' cyclonet-shotra-api)
+            if [ "$built" != "$running" ]; then
+              echo "❌ El contenedor no quedó con la versión recién construida"
+              exit 1
+            fi
 
             echo "🗃️ Running database migrations..."
             docker exec cyclonet-shotra-api npx prisma migrate deploy
