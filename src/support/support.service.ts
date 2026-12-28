@@ -48,7 +48,7 @@ export class SupportService {
     const [requests, completed, autoClosed, cancelled, openDisputes, awaiting, stale, commission] = await Promise.all([
       this.prisma.serviceRequest.findMany({
         where: { createdAt: { gte: since }, status: { not: 'DRAFT' } },
-        select: { createdAt: true, alertedProviders: true, invitedProviderId: true, contract: { select: { providerId: true } }, proposals: { select: { createdAt: true } } },
+        select: { createdAt: true, alertedProviders: true, invitedProviderId: true, contract: { select: { providerId: true } }, proposals: { select: { createdAt: true } }, questions: { select: { answer: true } } },
       }),
       this.prisma.serviceContract.count({ where: { completedAt: { gte: since } } }),
       this.prisma.serviceContract.count({ where: { autoConfirmedAt: { gte: since } } }),
@@ -66,6 +66,7 @@ export class SupportService {
       .filter((w) => w.length)
       .map((w) => Math.min(...w) / 60000);
     const wait = median(waits);
+    const questions = requests.flatMap((r) => r.questions);
     return {
       days,
       requests: requests.length,
@@ -75,6 +76,8 @@ export class SupportService {
       requestsHired: requests.filter((r) => r.contract).length,
       requestsDirect: requests.filter((r) => r.invitedProviderId).length,
       requestsRehired: requests.filter((r) => r.invitedProviderId && r.contract?.providerId === r.invitedProviderId).length,
+      questionsAsked: questions.length,
+      questionsAnswered: questions.filter((q) => q.answer !== null).length,
       contractsCompleted: completed,
       contractsAutoClosed: autoClosed,
       contractsCancelled: cancelled,
