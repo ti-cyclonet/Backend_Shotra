@@ -150,7 +150,7 @@ export class RequestsService {
     const requests = raw
       .filter((r) => !expiryReason({ ...r, pendingProposals: r.proposals.length }, now))
       .slice(0, 50)
-      .map(({ proposals, invitedProviderId, ...r }) => ({
+      .map(({ proposals, invitedProviderId, seriesId, seriesIndex, ...r }) => ({
         ...r,
         requester: withRequesterReputation(r.requester),
         closesAt: closesAt(r, proposals.length),
@@ -198,6 +198,7 @@ export class RequestsService {
         // request.status vaya un paso atrás.
         contract: { select: { id: true, code: true, status: true } },
         invitedProvider: { select: { displayName: true } },
+        series: { select: { frequency: true } },
       },
       orderBy: { createdAt: 'desc' },
     });
@@ -225,6 +226,7 @@ export class RequestsService {
       include: {
         category: true,
         invitedProvider: { select: { id: true, displayName: true } },
+        series: { select: { id: true, frequency: true, price: true, status: true } },
         requester: { select: { id: true, displayName: true, avatarUrl: true, averageRating: true, city: true, ...REQUESTER_REPUTATION_SELECT } },
         proposals: {
           include: {
@@ -253,6 +255,9 @@ export class RequestsService {
     if (!isRequester && !isInvited) {
       request.invitedProvider = null;
       request.invitedProviderId = null;
+      request.series = null;
+      request.seriesId = null;
+      request.seriesIndex = null;
     }
     const proposalsCount = request.proposals.length;
     if (!isRequester) {
