@@ -228,6 +228,11 @@ PENDING_CONFIRMATION
 COMPLETED  -> aquí (y solo aquí) se devenga la comisión
 ```
 
+- **Fotos de la entrega** (opcionales, hasta 4): `POST /contracts/:id/delivery-photos` (multipart `file`). El
+  ofertante las sube antes de marcar la entrega y puede quitarlas (`DELETE …/:photoId`); el solicitante las ve al
+  marcarse entregado. Después solo puede agregar, hasta que se cierre, y soporte las ve en los problemas. Se guardan
+  reducidas y sin metadatos (la ubicación GPS del celular no queda).
+- `PATCH /contracts/:id/deliver` acepta una `note` ("lo recibió el portero").
 - `PaymentDeclaration`: método (`CASH | TRANSFER | NEQUI | DAVIPLATA | PSE | OTHER`),
   monto (por defecto `agreedPrice`), comprobante opcional (URL) y nota.
 - No es prueba de custodia; es **evidencia declarativa** para mediar disputas.

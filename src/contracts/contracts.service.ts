@@ -7,6 +7,7 @@ import { RATING_WINDOW_DAYS, ratingDeadline } from '../ratings/reputation';
 import { MagentaBridgeService } from '../magenta/magenta-bridge.service';
 import { confirmationDueAt, dueLabel } from './confirmation';
 import { DisputeResolution } from './disputes';
+import { visiblePhotos } from './delivery-photos';
 
 /** Estados en que el contrato aún se puede cancelar (antes de la entrega). */
 const CANCELLABLE = ['PENDING', 'SIGNED', 'IN_PROGRESS'] as ContractStatus[];
@@ -267,7 +268,7 @@ export class ContractsService {
    * Deja el contrato en PENDING_CONFIRMATION a la espera de que el solicitante
    * confirme recepción y declare el pago.
    */
-  async markDelivered(userId: string, contractId: string) {
+  async markDelivered(userId: string, contractId: string, note?: string) {
     const profile = await this.prisma.userProfile.findUnique({ where: { authorizaUserId: userId } });
     if (!profile) throw new NotFoundException('Perfil no encontrado');
 
@@ -284,16 +285,17 @@ export class ContractsService {
     const dueAt = confirmationDueAt(now);
     const { count } = await this.prisma.serviceContract.updateMany({
       where: { id: contractId, status: { in: ['SIGNED', 'IN_PROGRESS'] } },
-      data: { status: 'PENDING_CONFIRMATION', providerCompletedAt: now, confirmationDueAt: dueAt, confirmationReminders: 0 },
+      data: { status: 'PENDING_CONFIRMATION', providerCompletedAt: now, confirmationDueAt: dueAt, confirmationReminders: 0, deliveryNote: note?.trim() || null },
     });
     if (count === 0) throw new BadRequestException('El contrato cambió de estado; vuelve a cargarlo');
     const updated = await this.prisma.serviceContract.findUnique({ where: { id: contractId } });
+    const photos = await this.prisma.deliveryPhoto.count({ where: { contractId } });
 
     await this.notifications.notify({
       profileId: contract.requesterId,
       type: 'CONTRACT_COMPLETED',
       title: 'Confirma la recepción',
-      body: `El ofertante marcó "${contract.code}" como entregado. Confirma que lo recibiste o reporta un problema antes del ${dueLabel(dueAt)}.`,
+      body: `El ofertante marcó "${contract.code}" como entregado${photos === 1 ? ' y dejó una foto' : photos ? ` y dejó ${photos} fotos` : ''}. Confirma que lo recibiste o reporta un problema antes del ${dueLabel(dueAt)}.`,
       entityType: 'contract',
       entityId: contractId,
     });
@@ -496,6 +498,7 @@ export class ContractsService {
         transaction: true,
         paymentDeclaration: true,
         disputes: { orderBy: { createdAt: 'desc' }, take: 1 },
+        deliveryPhotos: { select: { id: true, url: true, createdAt: true }, orderBy: { createdAt: 'asc' } },
       },
     });
     if (!contract) throw new NotFoundException('Contrato no encontrado');
@@ -510,6 +513,8 @@ export class ContractsService {
     const isParty = !!viewer && [contract.requesterId, contract.providerId].includes(viewer.id);
     return {
       ...rest,
+      deliveryPhotos: visiblePhotos(contract.deliveryPhotos, contract, viewer?.id),
+      deliveryNote: isParty ? contract.deliveryNote : null,
       // Último problema reportado: solo lo ven las partes
       dispute: isParty ? disputes[0] ?? null : null,
       ratings: contract.ratings.filter((r) => viewer && r.authorId === viewer.id),
