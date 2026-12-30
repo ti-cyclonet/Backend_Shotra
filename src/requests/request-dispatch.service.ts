@@ -6,6 +6,7 @@ import { RouteMatcherService } from '../routes/route-matcher.service';
 import { REQUESTER_REPUTATION_SELECT, requesterReputation } from '../ratings/reputation';
 import { RequestAlertsService } from './request-alerts.service';
 import { computeExpiresAt, expiryReason } from './request-expiry';
+import { serviceDateLabel } from '../series/series-dates';
 
 const OPEN = ['PUBLISHED', 'IN_PROPOSALS'] as const;
 type OpenReason = 'DECLINED' | 'TIMEOUT' | 'REQUESTER';
@@ -35,6 +36,17 @@ export class RequestDispatchService {
       });
       if (!request) return;
       if (request.invitedUntil && request.invitedProviderId) {
+        if (request.seriesId && request.scheduledAt) {
+          await this.notifications.notify({
+            profileId: request.invitedProviderId,
+            type: 'DIRECT_REQUEST',
+            title: `¿Puedes el ${serviceDateLabel(request.scheduledAt)}?`,
+            body: `Confirma "${request.title}" con ${request.requester.displayName}. Si no respondes antes del ${serviceDateLabel(request.invitedUntil)}, se la ofrecemos a otros.`,
+            entityType: 'request',
+            entityId: request.id,
+          });
+          return;
+        }
         await this.notifications.notify({
           profileId: request.invitedProviderId,
           type: 'DIRECT_REQUEST',

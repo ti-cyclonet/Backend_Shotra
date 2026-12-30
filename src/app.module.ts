@@ -22,6 +22,7 @@ import { PortfolioModule } from './portfolio/portfolio.module';
 import { RoutesModule } from './routes/routes.module';
 import { SupportModule } from './support/support.module';
 import { FavoritesModule } from './favorites/favorites.module';
+import { SeriesModule } from './series/series.module';
 
 @Module({
   imports: [
@@ -45,6 +46,7 @@ import { FavoritesModule } from './favorites/favorites.module';
     RoutesModule,
     SupportModule,
     FavoritesModule,
+    SeriesModule,
   ],
   providers: [
     { provide: APP_GUARD, useClass: JwtAuthGuard },

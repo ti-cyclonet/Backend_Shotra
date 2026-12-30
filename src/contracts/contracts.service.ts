@@ -38,6 +38,17 @@ export class ContractsService {
 
   /** Genera el contrato cuando se acepta una propuesta */
   async generateFromProposal(proposalId: string) {
+    // El código sale de contar los contratos: si dos se crean a la vez, chocan
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await this.createFromProposal(proposalId);
+      } catch (err) {
+        if ((err as { code?: string })?.code !== 'P2002' || attempt === 5) throw err;
+      }
+    }
+  }
+
+  private async createFromProposal(proposalId: string) {
     const proposal = await this.prisma.proposal.findUnique({
       where: { id: proposalId },
       include: { request: true, provider: true },
@@ -115,6 +126,20 @@ export class ContractsService {
       console.error('[ContractsService] signAsRequester failed:', err);
       return null;
     }
+  }
+
+  /**
+   * Contrato de una fecha de una serie: el solicitante ya aceptó precio y fechas
+   * al crearla y el ofertante acaba de confirmar, así que nace firmado por ambos.
+   */
+  async activateAgreed(proposalId: string, now = new Date()) {
+    const contract = await this.generateFromProposal(proposalId);
+    const { count } = await this.prisma.serviceContract.updateMany({
+      where: { id: contract.id, status: 'PENDING' },
+      data: { requesterSignedAt: now, providerSignedAt: now, startedAt: now, status: 'SIGNED' },
+    });
+    if (count) void this.magenta.notifyContract(contract.id);
+    return this.prisma.serviceContract.findUniqueOrThrow({ where: { id: contract.id } });
   }
 
   /** Firmar contrato (ambas partes) */

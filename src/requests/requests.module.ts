@@ -13,6 +13,6 @@ import { MagentaModule } from '../magenta/magenta.module';
   imports: [NotificationsModule, RoutesModule, MagentaModule],
   controllers: [RequestsController],
   providers: [RequestsService, RequestExpiryService, RequestAlertsService, RequestDispatchService, RequestQuestionsService],
-  exports: [RequestsService],
+  exports: [RequestsService, RequestDispatchService],
 })
 export class RequestsModule {}

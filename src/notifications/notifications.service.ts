@@ -20,7 +20,10 @@ type NotificationType =
   | 'DIRECT_REQUEST'
   | 'REQUEST_OPENED'
   | 'NEW_QUESTION'
-  | 'QUESTION_ANSWERED';
+  | 'QUESTION_ANSWERED'
+  | 'SERIES_CREATED'
+  | 'SERIES_UPDATED'
+  | 'SERVICE_REMINDER';
 
 interface NotifyInput {
   profileId: string;
