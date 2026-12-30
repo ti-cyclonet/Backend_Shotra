@@ -1,5 +1,5 @@
 import { Injectable, Logger, BadRequestException } from '@nestjs/common';
-import { v2 as cloudinary, UploadApiResponse } from 'cloudinary';
+import { v2 as cloudinary, UploadApiOptions, UploadApiResponse } from 'cloudinary';
 import { Readable } from 'stream';
 import { reportPlatformUsage } from '../common/platform-usage';
 
@@ -20,11 +20,39 @@ export class UploadsService {
    * Usa resource_type 'auto' para aceptar imágenes y PDFs.
    */
   async uploadFile(file: Express.Multer.File, folder = 'shotra/vouchers'): Promise<string> {
+    return this.upload(file, { folder, resource_type: 'auto' });
+  }
+
+  /**
+   * Sube una foto reducida a 1600 px en JPG. Al transformarla antes de guardar,
+   * Cloudinary descarta los metadatos: no queda la ubicación GPS del celular.
+   */
+  async uploadPhoto(file: Express.Multer.File, folder: string): Promise<string> {
+    return this.upload(file, {
+      folder,
+      resource_type: 'image',
+      format: 'jpg',
+      transformation: [{ width: 1600, height: 1600, crop: 'limit', quality: 'auto:good' }],
+    });
+  }
+
+  /** Borra una foto nuestra por su URL. Si falla solo se registra: no detiene la operación. */
+  async deletePhoto(url: string): Promise<void> {
+    const publicId = /\/upload\/(?:v\d+\/)?(.+)\.\w+$/.exec(url)?.[1];
+    if (!publicId) return;
+    try {
+      await cloudinary.uploader.destroy(publicId, { invalidate: true });
+    } catch (e: any) {
+      this.logger.warn(`No se pudo borrar ${publicId} de Cloudinary: ${e?.message}`);
+    }
+  }
+
+  private async upload(file: Express.Multer.File, options: UploadApiOptions): Promise<string> {
     if (!file || !file.buffer) throw new BadRequestException('Archivo inválido');
 
     const result = await new Promise<UploadApiResponse>((resolve, reject) => {
       const uploadStream = cloudinary.uploader.upload_stream(
-        { folder, resource_type: 'auto' },
+        options,
         (error, res) => {
           if (error || !res) {
             this.logger.error(`Cloudinary upload error: ${error?.message}`);

@@ -24,7 +24,8 @@ export class SupportService {
       include: {
         contract: {
           select: {
-            id: true, code: true, agreedPrice: true, requesterId: true, providerId: true, providerCompletedAt: true, deliveryReportUrl: true,
+            id: true, code: true, agreedPrice: true, requesterId: true, providerId: true, providerCompletedAt: true, deliveryReportUrl: true, deliveryNote: true,
+            deliveryPhotos: { select: { id: true, url: true, createdAt: true }, orderBy: { createdAt: 'asc' } },
             request: { select: { title: true, description: true, category: { select: { name: true } } } },
             proposal: { select: { description: true } },
           },
@@ -45,7 +46,7 @@ export class SupportService {
   /** Embudo de los últimos `days` días: dónde se pierden los trabajos. */
   async metrics(days: number, now = new Date()) {
     const since = new Date(now.getTime() - days * DAY_MS);
-    const [requests, completed, autoClosed, cancelled, openDisputes, awaiting, stale, commission, seriesActive] = await Promise.all([
+    const [requests, completed, autoClosed, cancelled, openDisputes, awaiting, stale, commission, seriesActive, withPhoto] = await Promise.all([
       this.prisma.serviceRequest.findMany({
         where: { createdAt: { gte: since }, status: { not: 'DRAFT' } },
         select: { createdAt: true, alertedProviders: true, invitedProviderId: true, seriesId: true, contract: { select: { providerId: true } }, proposals: { select: { createdAt: true } }, questions: { select: { answer: true } } },
@@ -59,6 +60,7 @@ export class SupportService {
       this.prisma.serviceContract.count({ where: { status: { in: ['SIGNED', 'IN_PROGRESS'] }, startedAt: { lt: new Date(now.getTime() - 7 * DAY_MS) } } }),
       this.prisma.commissionCharge.aggregate({ where: { createdAt: { gte: since }, status: { not: 'WAIVED' } }, _sum: { commissionAmount: true } }),
       this.prisma.serviceSeries.count({ where: { status: 'ACTIVE' } }),
+      this.prisma.serviceContract.count({ where: { completedAt: { gte: since }, deliveryPhotos: { some: {} } } }),
     ]);
 
     // Al volver a publicar se renueva createdAt: solo cuentan las ofertas de esa publicación
@@ -87,6 +89,7 @@ export class SupportService {
       questionsAsked: questions.length,
       questionsAnswered: questions.filter((q) => q.answer !== null).length,
       contractsCompleted: completed,
+      contractsWithPhoto: withPhoto,
       contractsAutoClosed: autoClosed,
       contractsCancelled: cancelled,
       commissionAccrued: commission._sum.commissionAmount ?? 0,
