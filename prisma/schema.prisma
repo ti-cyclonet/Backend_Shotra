@@ -479,6 +479,10 @@ model ServiceContract {
   autoConfirmedAt       DateTime? // se cerró por plazo, sin confirmación del solicitante
   disputes              ContractDispute[]
 
+  // Lo que el ofertante dejó al marcar la entrega (delivery-photos.ts)
+  deliveryNote          String?
+  deliveryPhotos        DeliveryPhoto[]
+
   // Evaluaciones
   ratings         Rating[]
   transaction     Transaction?
@@ -489,6 +493,18 @@ model ServiceContract {
 
   @@index([status, confirmationDueAt])
   @@map("service_contracts")
+}
+
+/// Foto de la entrega. El solicitante la ve desde que se marca entregado.
+model DeliveryPhoto {
+  id         String   @id @default(uuid())
+  contractId String
+  contract   ServiceContract @relation(fields: [contractId], references: [id], onDelete: Cascade)
+  url        String
+  createdAt  DateTime @default(now())
+
+  @@index([contractId])
+  @@map("delivery_photos")
 }
 
 /// Problema reportado por una de las partes tras marcarse la entrega. Mientras
