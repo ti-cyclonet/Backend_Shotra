@@ -66,6 +66,8 @@ model UserProfile {
   favorites       FavoriteProvider[] @relation("FavoriteOwner")
   favoritedBy     FavoriteProvider[] @relation("FavoriteTarget")
   questions       RequestQuestion[]
+  seriesRequested ServiceSeries[]   @relation("SeriesRequester")
+  seriesProvided  ServiceSeries[]   @relation("SeriesProvider")
   proposalsMade   Proposal[]
   ratingsGiven    Rating[]          @relation("RatingAuthor")
   ratingsReceived Rating[]          @relation("RatingTarget")
@@ -154,6 +156,9 @@ enum NotificationType {
   REQUEST_OPENED     // tu solicitud directa se abrió a los demás ofertantes
   NEW_QUESTION       // un ofertante preguntó algo sobre tu solicitud
   QUESTION_ANSWERED  // respondieron una pregunta de una solicitud que te interesa
+  SERIES_CREATED     // un cliente quiere que le repitas un servicio
+  SERIES_UPDATED     // la serie se pausó, siguió, saltó una fecha o terminó
+  SERVICE_REMINDER   // se acerca un servicio con fecha
 }
 
 // ─── Habilidades del ofertante ─────────────────────────────────────────────────
@@ -289,6 +294,12 @@ model ServiceRequest {
   invitedProvider   UserProfile? @relation("InvitedProvider", fields: [invitedProviderId], references: [id])
   invitedUntil      DateTime?
 
+  // Servicio repetido: a qué serie pertenece y qué número de fecha es
+  seriesId    String?
+  series      ServiceSeries? @relation(fields: [seriesId], references: [id], onDelete: SetNull)
+  seriesIndex Int?
+
+  @@index([seriesId])
   @@index([invitedProviderId])
 
   @@map("service_requests")
@@ -304,6 +315,54 @@ enum RequestStatus {
   EVALUATED      // se hicieron las evaluaciones
   CANCELLED
   EXPIRED
+}
+
+// ─── Servicios repetidos ───────────────────────────────────────────────────────
+// El solicitante repite un trabajo ya hecho con la misma persona. Cada fecha se
+// vuelve una solicitud directa unos días antes (src/series). La migración tiene
+// un índice único parcial: una sola serie viva por trabajo de origen.
+model ServiceSeries {
+  id               String          @id @default(uuid())
+  requesterId      String
+  requester        UserProfile     @relation("SeriesRequester", fields: [requesterId], references: [id], onDelete: Cascade)
+  providerId       String
+  provider         UserProfile     @relation("SeriesProvider", fields: [providerId], references: [id], onDelete: Cascade)
+  sourceContractId String
+  sourceContract   ServiceContract @relation(fields: [sourceContractId], references: [id], onDelete: Cascade)
+
+  frequency        SeriesFrequency
+  firstAt          DateTime // las demás fechas se calculan desde esta
+  nextIndex        Int             @default(0) // próxima fecha sin solicitud creada
+  nextAt           DateTime
+  price            Float
+  currency         String          @default("COP")
+
+  status           SeriesStatus    @default(ACTIVE)
+  activeFromIndex  Int             @default(0) // desde qué fecha cuenta el freno por fechas sin servicio
+  endedById        String?
+  endedAt          DateTime?
+
+  requests         ServiceRequest[]
+
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@index([status, nextAt])
+  @@index([requesterId])
+  @@index([providerId])
+  @@map("service_series")
+}
+
+enum SeriesFrequency {
+  WEEKLY
+  BIWEEKLY
+  MONTHLY
+}
+
+enum SeriesStatus {
+  ACTIVE
+  PAUSED
+  ENDED
 }
 
 // ─── Preguntas antes de ofertar ────────────────────────────────────────────────
@@ -381,6 +440,8 @@ model ServiceContract {
   currency        String   @default("COP")
   // Fecha acordada: la que propuso el ofertante o, si no propuso, la de la solicitud
   scheduledAt     DateTime?
+  serviceRemindedAt DateTime? // ya se les recordó a las dos partes (series-dates.ts)
+  seriesStarted   ServiceSeries[]
   terms           String?  // términos adicionales
 
   // Firmas digitales

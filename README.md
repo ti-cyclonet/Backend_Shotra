@@ -129,6 +129,15 @@ antiguo plan PRO.
 - **Contacto:** se rechazan teléfonos, correos, usuarios de redes y enlaces (`request-questions.ts`).
 - **Avisos:** `NEW_QUESTION` al solicitante; `QUESTION_ANSWERED` a quien preguntó y a quienes tienen una oferta pendiente.
 
+## Servicios programados y repetidos
+
+- `POST /series` (solicitante): repite un trabajo terminado con la misma persona, `WEEKLY`, `BIWEEKLY` o `MONTHLY`, a un precio fijo. Una sola serie viva por trabajo de origen (índice único parcial en la migración).
+- Cada 10 min se revisa qué fechas ya están a `SHOTRA_SERIES_LEAD_HOURS` (72 h, mínimo 24) y se crea su solicitud **directa**. El ofertante la confirma con `POST /series/confirm/:requestId` y el contrato nace firmado por los dos; si no puede o no responde, se abre a los demás como cualquier solicitud directa.
+- `PATCH /series/:id/skip | pause | resume | end`. Pausar o terminar cancela lo que falta por confirmar y conserva lo confirmado. El ofertante también puede terminarla: su fecha pendiente se abre a los demás.
+- Tras 3 fechas seguidas sin servicio la serie se pausa sola.
+- Cada fecha es un contrato normal, con su cierre, sus calificaciones y su comisión.
+- **Recordatorio** (`SERVICE_REMINDER`) a las dos partes para todo contrato con fecha, repetido o no: un día antes, o 2 h antes si se acordó con menos de un día.
+
 ## Sistema de comisiones (monetización)
 
 SHOTRA cobra una **comisión de intermediación al ofertante** por cada servicio
