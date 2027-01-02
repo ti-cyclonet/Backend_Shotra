@@ -10,5 +10,6 @@ import { SeriesSchedulerService } from './series-scheduler.service';
   imports: [RequestsModule, ContractsModule, NotificationsModule],
   controllers: [SeriesController],
   providers: [SeriesService, SeriesSchedulerService],
+  exports: [SeriesService],
 })
 export class SeriesModule {}

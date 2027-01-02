@@ -12,6 +12,7 @@ import { assertRequestRules } from './request-validation';
 import { MagentaBridgeService } from '../magenta/magenta-bridge.service';
 import { RequestDispatchService } from './request-dispatch.service';
 import { canSeeRequest, directUntil } from './direct-request';
+import { blockedWith, isBlockedPair } from '../safety/blocks';
 
 /** Adjunta el resumen de reputación (insignias, criterios, % recontratación). */
 function withProviderReputation<T extends Parameters<typeof providerReputation>[0]>(p: T | null) {
@@ -121,7 +122,7 @@ export class RequestsService {
   }
 
   /** Listar solicitudes publicadas (para ofertantes) — filtradas por categoría y cercanía */
-  async findPublished(filters: { categorySlug?: string; lat?: number; lng?: number; radiusKm?: number }) {
+  async findPublished(filters: { categorySlug?: string; lat?: number; lng?: number; radiusKm?: number; viewerUserId?: string }) {
     // El feed "Explorar servicios" solo muestra solicitudes ABIERTAS (que aún
     // aceptan propuestas): PUBLISHED (sin ofertas aún) e IN_PROPOSALS (ya con
     // ofertas, pero abierta). Se EXCLUYEN las que ya no reciben ofertas:
@@ -129,6 +130,11 @@ export class RequestsService {
     // CANCELLED, EXPIRED, DRAFT.
     // Las directas tampoco: solo las ve el ofertante elegido (GET /requests/direct).
     const where: any = { status: { in: ['PUBLISHED', 'IN_PROPOSALS'] }, invitedUntil: null };
+    const viewer = filters.viewerUserId
+      ? await this.prisma.userProfile.findUnique({ where: { authorizaUserId: filters.viewerUserId }, select: { id: true } })
+      : null;
+    const blocked = await blockedWith(this.prisma, viewer?.id);
+    if (blocked.length) where.requesterId = { notIn: blocked };
 
     if (filters.categorySlug) {
       where.category = { slug: filters.categorySlug };
@@ -248,6 +254,10 @@ export class RequestsService {
       ? await this.prisma.userProfile.findUnique({ where: { authorizaUserId: viewerUserId }, select: { id: true } })
       : null;
     if (!canSeeRequest(request, viewer?.id)) throw new NotFoundException('Solicitud no encontrada');
+    // Bloqueados: no existe para ellos, salvo que ya tengan un contrato en esta solicitud
+    if (request.contract?.providerId !== viewer?.id && (await isBlockedPair(this.prisma, viewer?.id, request.requesterId))) {
+      throw new NotFoundException('Solicitud no encontrada');
+    }
     const isRequester = !!viewer && viewer.id === request.requesterId;
     const isInvited = !!viewer && viewer.id === request.invitedProviderId;
     (request as any).isInvited = isInvited;

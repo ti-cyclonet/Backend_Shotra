@@ -98,7 +98,9 @@ export class RouteMatcherService {
     const pick = point(input.pickup.lat, input.pickup.lng);
     const drop = point(input.dropoff.lat, input.dropoff.lng);
     const exclude = input.excludeProfileId
-      ? Prisma.sql`AND r."providerId" <> ${input.excludeProfileId}`
+      ? Prisma.sql`AND r."providerId" <> ${input.excludeProfileId}
+          AND NOT EXISTS (SELECT 1 FROM user_blocks b WHERE (b."blockerId" = r."providerId" AND b."blockedId" = ${input.excludeProfileId})
+            OR (b."blockedId" = r."providerId" AND b."blockerId" = ${input.excludeProfileId}))`
       : Prisma.empty;
     const skill = input.categoryId
       ? Prisma.sql`AND EXISTS (SELECT 1 FROM provider_skills s WHERE s."profileId" = r."providerId" AND s."categoryId" = ${input.categoryId})`
@@ -294,6 +296,8 @@ export class RouteMatcherService {
           AND q."originLatitude" IS NOT NULL AND q."originLongitude" IS NOT NULL
           AND q.latitude IS NOT NULL AND q.longitude IS NOT NULL
           AND q."requesterId" <> r."providerId"
+          AND NOT EXISTS (SELECT 1 FROM user_blocks b WHERE (b."blockerId" = r."providerId" AND b."blockedId" = q."requesterId")
+            OR (b."blockedId" = r."providerId" AND b."blockerId" = q."requesterId"))
           AND EXISTS (SELECT 1 FROM provider_skills s WHERE s."profileId" = r."providerId" AND s."categoryId" = q."categoryId")
           AND NOT EXISTS (SELECT 1 FROM proposals p WHERE p."requestId" = q.id AND p."providerId" = r."providerId" AND p.status::text IN ('PENDING', 'ACCEPTED'))
           AND NOT EXISTS (SELECT 1 FROM route_matches m WHERE m."routeId" = r.id AND m."requestId" = q.id)

@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { blockedWith } from '../safety/blocks';
 import { PROVIDER_REPUTATION_SELECT, providerReputation } from '../ratings/reputation';
 
 const DONE = ['COMPLETED', 'EVALUATED'] as const;
@@ -30,7 +31,8 @@ export class FavoritesService {
       where: { id: { in: [...jobs.keys()] } },
       select: { id: true, displayName: true, avatarUrl: true, isProvider: true, isAvailable: true, ...PROVIDER_REPUTATION_SELECT },
     });
-    const byId = new Map(providers.map((p) => [p.id, p]));
+    const blocked = await blockedWith(this.prisma, me.id);
+    const byId = new Map(providers.filter((p) => !blocked.includes(p.id)).map((p) => [p.id, p]));
     const favs = new Set(favorites.map((f) => f.providerId));
     return [...jobs.entries()]
       .filter(([id]) => byId.has(id))
