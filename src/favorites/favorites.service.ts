@@ -44,6 +44,7 @@ export class FavoritesService {
           avatarUrl: p.avatarUrl,
           isProvider: p.isProvider,
           isAvailable: p.isAvailable,
+          identityVerifiedAt: p.identityVerifiedAt,
           reputation: providerReputation(p),
           isFavorite: favs.has(id),
           jobsWithMe: done.length,

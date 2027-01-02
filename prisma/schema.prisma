@@ -59,6 +59,10 @@ model UserProfile {
   requesterCriteria    Json?  // { clarity, payment, respect, access }
   level           Int      @default(1)
 
+  // Insignia «Identidad verificada». Se quita si cambia displayName.
+  identityVerifiedAt    DateTime?
+  identityVerifications IdentityVerification[]
+
   // Relaciones
   skills          ProviderSkill[]
   requestsMade    ServiceRequest[]  @relation("Requester")
@@ -165,6 +169,8 @@ enum NotificationType {
   SERVICE_REMINDER   // se acerca un servicio con fecha
   USER_REPORTED      // (soporte) reportaron a una persona
   REPORT_RESOLVED    // soporte revisó un reporte tuyo o te hizo una advertencia
+  IDENTITY_SUBMITTED // (soporte) hay una identidad por verificar
+  IDENTITY_RESOLVED  // soporte aprobó, rechazó o retiró tu verificación
 }
 
 // ─── Habilidades del ofertante ─────────────────────────────────────────────────
@@ -511,6 +517,42 @@ model DeliveryPhoto {
 
   @@index([contractId])
   @@map("delivery_photos")
+}
+
+/// Verificación de identidad de un ofertante (src/identity). Queda el resultado y la prueba de la autorización.
+model IdentityVerification {
+  id               String          @id @default(uuid())
+  profileId        String
+  profile          UserProfile     @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  status           String          @default("DRAFT") // DRAFT | PENDING | APPROVED | REJECTED | CANCELLED | EXPIRED | REVOKED
+  fullName         String?         // como está en el documento; será el nombre visible
+  consentVersion   String
+  consentAt        DateTime        @default(now())
+  consentIp        String?
+  consentUserAgent String?
+  submittedAt      DateTime?
+  resolvedAt       DateTime?
+  resolvedById     String?
+  resolutionNote   String?
+  createdAt        DateTime        @default(now())
+  photos           IdentityPhoto[]
+
+  @@index([profileId])
+  @@index([status])
+  @@map("identity_verifications")
+}
+
+/// Foto cifrada del documento o selfie. Solo existe mientras el caso está abierto.
+model IdentityPhoto {
+  id             String               @id @default(uuid())
+  verificationId String
+  verification   IdentityVerification @relation(fields: [verificationId], references: [id], onDelete: Cascade)
+  kind           String               // FRONT | BACK | SELFIE
+  mime           String
+  data           Bytes
+
+  @@unique([verificationId, kind])
+  @@map("identity_photos")
 }
 
 /// Una persona bloqueó a otra: no se cruzan en ningún sentido (src/safety/blocks.ts).
