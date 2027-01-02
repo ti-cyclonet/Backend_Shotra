@@ -3,6 +3,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { canSeeRequest } from './direct-request';
 import { expiryReason } from './request-expiry';
+import { isBlockedPair } from '../safety/blocks';
 import { MAX_QUESTIONS_PER_PROVIDER, hasContactInfo, visibleQuestions } from './request-questions';
 
 const NO_CONTACT = 'No incluyas teléfonos, correos ni enlaces. Cuando firmen el contrato podrán hablar por el chat.';
@@ -98,7 +99,7 @@ export class RequestQuestionsService {
         include: { _count: { select: { proposals: { where: { status: 'PENDING' } } } } },
       }),
     ]);
-    if (!request || !canSeeRequest(request, me?.id)) throw new NotFoundException('Solicitud no encontrada');
+    if (!request || !canSeeRequest(request, me?.id) || (await isBlockedPair(this.prisma, me?.id, request.requesterId))) throw new NotFoundException('Solicitud no encontrada');
     const isOpen = ['PUBLISHED', 'IN_PROPOSALS'].includes(request.status)
       && !expiryReason({ ...request, pendingProposals: request._count.proposals });
     return { me, request, isOpen, isRequester: !!me && me.id === request.requesterId };

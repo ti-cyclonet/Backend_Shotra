@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { selectProviders, startPoint } from './request-alerts';
+import { blockedWith } from '../safety/blocks';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -34,7 +35,7 @@ export class RequestAlertsService {
           isProvider: true,
           isAvailable: true,
           // Al ofertante elegido ya se le había enviado directamente
-          id: { notIn: [request.requesterId, ...(request.invitedProviderId ? [request.invitedProviderId] : []), ...viaRoute.map((m) => m.route.providerId)] },
+          id: { notIn: [request.requesterId, ...(request.invitedProviderId ? [request.invitedProviderId] : []), ...viaRoute.map((m) => m.route.providerId), ...(await blockedWith(this.prisma, request.requesterId))] },
           skills: { some: { categoryId: request.categoryId } },
         },
         select: { id: true, latitude: true, longitude: true, serviceRadius: true },

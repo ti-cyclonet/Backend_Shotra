@@ -3,6 +3,7 @@ import { IsIn, IsString, MaxLength, MinLength } from 'class-validator';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { ContractDisputesService } from '../contracts/contract-disputes.service';
 import { isSupportUser } from '../contracts/disputes';
+import { ReportsService } from '../safety/reports.service';
 import { SupportService } from './support.service';
 
 export class ResolveDisputeDto {
@@ -15,12 +16,23 @@ export class ResolveDisputeDto {
   note: string;
 }
 
+export class ResolveReportDto {
+  @IsIn(['WARN', 'DISMISS'])
+  outcome: 'WARN' | 'DISMISS';
+
+  @IsString()
+  @MinLength(10, { message: 'Explica la decisión (mínimo 10 caracteres)' })
+  @MaxLength(1000)
+  note: string;
+}
+
 /** Soporte de Shotra: solo los usuarios de SHOTRA_SUPPORT_USER_IDS. */
 @Controller('support')
 export class SupportController {
   constructor(
     private readonly support: SupportService,
     private readonly disputes: ContractDisputesService,
+    private readonly reports: ReportsService,
   ) {}
 
   private assertSupport(user: any) {
@@ -50,5 +62,18 @@ export class SupportController {
   resolve(@CurrentUser() user: any, @Param('id') id: string, @Body() dto: ResolveDisputeDto) {
     this.assertSupport(user);
     return this.disputes.resolveBySupport(user.userId, id, dto.outcome, dto.note);
+  }
+
+  /** Personas reportadas sin revisar */
+  @Get('reports')
+  listReports(@CurrentUser() user: any) {
+    this.assertSupport(user);
+    return this.reports.open();
+  }
+
+  @Post('reports/:id/resolve')
+  resolveReport(@CurrentUser() user: any, @Param('id') id: string, @Body() dto: ResolveReportDto) {
+    this.assertSupport(user);
+    return this.reports.resolve(user.userId, id, dto.outcome, dto.note);
   }
 }

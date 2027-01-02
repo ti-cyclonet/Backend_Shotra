@@ -37,6 +37,7 @@ export class RequestsController {
   @Public()
   @Get()
   findPublished(
+    @CurrentUser() user: any,
     @Query('category') category?: string,
     @Query('lat') lat?: string,
     @Query('lng') lng?: string,
@@ -47,6 +48,7 @@ export class RequestsController {
       lat: lat ? parseFloat(lat) : undefined,
       lng: lng ? parseFloat(lng) : undefined,
       radiusKm: radius ? parseInt(radius) : undefined,
+      viewerUserId: user?.userId,
     });
   }
 

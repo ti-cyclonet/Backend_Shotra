@@ -46,7 +46,7 @@ export class SupportService {
   /** Embudo de los últimos `days` días: dónde se pierden los trabajos. */
   async metrics(days: number, now = new Date()) {
     const since = new Date(now.getTime() - days * DAY_MS);
-    const [requests, completed, autoClosed, cancelled, openDisputes, awaiting, stale, commission, seriesActive, withPhoto] = await Promise.all([
+    const [requests, completed, autoClosed, cancelled, openDisputes, awaiting, stale, commission, seriesActive, withPhoto, reports, blocks, openReports] = await Promise.all([
       this.prisma.serviceRequest.findMany({
         where: { createdAt: { gte: since }, status: { not: 'DRAFT' } },
         select: { createdAt: true, alertedProviders: true, invitedProviderId: true, seriesId: true, contract: { select: { providerId: true } }, proposals: { select: { createdAt: true } }, questions: { select: { answer: true } } },
@@ -61,6 +61,9 @@ export class SupportService {
       this.prisma.commissionCharge.aggregate({ where: { createdAt: { gte: since }, status: { not: 'WAIVED' } }, _sum: { commissionAmount: true } }),
       this.prisma.serviceSeries.count({ where: { status: 'ACTIVE' } }),
       this.prisma.serviceContract.count({ where: { completedAt: { gte: since }, deliveryPhotos: { some: {} } } }),
+      this.prisma.userReport.count({ where: { createdAt: { gte: since } } }),
+      this.prisma.userBlock.count({ where: { createdAt: { gte: since } } }),
+      this.prisma.userReport.count({ where: { resolvedAt: null } }),
     ]);
 
     // Al volver a publicar se renueva createdAt: solo cuentan las ofertas de esa publicación
@@ -92,8 +95,10 @@ export class SupportService {
       contractsWithPhoto: withPhoto,
       contractsAutoClosed: autoClosed,
       contractsCancelled: cancelled,
+      usersReported: reports,
+      usersBlocked: blocks,
       commissionAccrued: commission._sum.commissionAmount ?? 0,
-      now: { openDisputes, awaitingConfirmation: awaiting, signedWithoutDelivery: stale },
+      now: { openDisputes, openReports, awaitingConfirmation: awaiting, signedWithoutDelivery: stale },
     };
   }
 }

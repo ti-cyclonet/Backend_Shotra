@@ -38,6 +38,6 @@ export function visibleQuestions(rows: QuestionRow[], viewerId: string | null, i
       answeredAt: q.answeredAt,
       createdAt: q.createdAt,
       mine: !!viewerId && q.askerId === viewerId,
-      ...(isRequester ? { askerName: q.asker.displayName } : {}),
+      ...(isRequester ? { askerName: q.asker.displayName, askerId: q.askerId } : {}),
     }));
 }
