@@ -23,6 +23,7 @@ import { RoutesModule } from './routes/routes.module';
 import { SupportModule } from './support/support.module';
 import { FavoritesModule } from './favorites/favorites.module';
 import { SeriesModule } from './series/series.module';
+import { SafetyModule } from './safety/safety.module';
 
 @Module({
   imports: [
@@ -47,6 +48,7 @@ import { SeriesModule } from './series/series.module';
     SupportModule,
     FavoritesModule,
     SeriesModule,
+    SafetyModule,
   ],
   providers: [
     { provide: APP_GUARD, useClass: JwtAuthGuard },

@@ -138,6 +138,18 @@ antiguo plan PRO.
 - Cada fecha es un contrato normal, con su cierre, sus calificaciones y su comisión.
 - **Recordatorio** (`SERVICE_REMINDER`) a las dos partes para todo contrato con fecha, repetido o no: un día antes, o 2 h antes si se acordó con menos de un día.
 
+## Reportar y bloquear personas
+
+- **Bloquear** (`POST/DELETE /safety/blocks/:profileId`, `GET /safety/blocks`): dejan de cruzarse en los dos
+  sentidos: feed, detalle, ofertas, preguntas, avisos, rutas, favoritos e invitaciones. Al bloquear se cierran las
+  ofertas pendientes, solicitudes directas y servicios repetidos entre ambos. Un contrato en curso sigue, con su
+  chat, hasta terminar. A la otra persona no se le informa. Todo lo que muestre o avise a otra persona debe usar
+  `src/safety/blocks.ts`.
+- **Reportar** (`POST /safety/reports`): llega a soporte (`GET /support/reports`), que advierte a la persona o
+  archiva el caso. A la persona reportada no se le dice quién fue. Uno abierto por persona y 10 al día.
+- Soporte no suspende cuentas desde Shotra: eso se hace en Authoriza.
+- `GET /requests` sigue siendo pública, pero con sesión no muestra lo de personas bloqueadas.
+
 ## Sistema de comisiones (monetización)
 
 SHOTRA cobra una **comisión de intermediación al ofertante** por cada servicio

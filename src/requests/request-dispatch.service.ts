@@ -7,6 +7,7 @@ import { REQUESTER_REPUTATION_SELECT, requesterReputation } from '../ratings/rep
 import { RequestAlertsService } from './request-alerts.service';
 import { computeExpiresAt, expiryReason } from './request-expiry';
 import { serviceDateLabel } from '../series/series-dates';
+import { isBlockedPair } from '../safety/blocks';
 
 const OPEN = ['PUBLISHED', 'IN_PROPOSALS'] as const;
 type OpenReason = 'DECLINED' | 'TIMEOUT' | 'REQUESTER';
@@ -64,7 +65,7 @@ export class RequestDispatchService {
     }
   }
 
-  /** Solo se invita a quien ya completó un trabajo con el solicitante y ofrece ese servicio. */
+  /** Solo se invita (sin bloqueos de por medio) a quien ya completó un trabajo con el solicitante y ofrece ese servicio. */
   async assertInvitable(requesterId: string, providerId: string, categoryId: string) {
     const [done, provider] = await Promise.all([
       this.prisma.serviceContract.count({ where: { requesterId, providerId, status: { in: ['COMPLETED', 'EVALUATED'] } } }),
@@ -74,7 +75,8 @@ export class RequestDispatchService {
       }),
     ]);
     if (!done || !provider) throw new BadRequestException('Solo puedes volver a contratar a alguien que ya te completó un trabajo.');
-    if (!provider.isProvider || !provider.skills.length) {
+    // Bloqueado: mismo mensaje que si ya no lo ofreciera, para no revelarlo
+    if (!provider.isProvider || !provider.skills.length || (await isBlockedPair(this.prisma, requesterId, providerId))) {
       throw new BadRequestException(`${provider.displayName} no ofrece ese servicio en este momento. Elige otra categoría o publícala para todos.`);
     }
   }

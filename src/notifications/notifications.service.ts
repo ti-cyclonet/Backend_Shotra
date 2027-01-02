@@ -23,7 +23,9 @@ type NotificationType =
   | 'QUESTION_ANSWERED'
   | 'SERIES_CREATED'
   | 'SERIES_UPDATED'
-  | 'SERVICE_REMINDER';
+  | 'SERVICE_REMINDER'
+  | 'USER_REPORTED'
+  | 'REPORT_RESOLVED';
 
 interface NotifyInput {
   profileId: string;
