@@ -150,6 +150,25 @@ antiguo plan PRO.
 - Soporte no suspende cuentas desde Shotra: eso se hace en Authoriza.
 - `GET /requests` sigue siendo pública, pero con sesión no muestra lo de personas bloqueadas.
 
+## Verificación de identidad
+
+Voluntaria y solo para ofertantes. **Apagada por defecto.** La persona acepta una autorización aparte, sube el
+documento por los dos lados y una selfie, y escribe su nombre; soporte aprueba o rechaza (`/identity`, `/support/identity`).
+
+- Si se aprueba, ese nombre pasa a ser el visible y aparece la insignia (`UserProfile.identityVerifiedAt`) en el
+  perfil, las ofertas y los favoritos, también en InOut. Cambiar el nombre la quita. Soporte puede retirarla.
+- Las fotos van cifradas (AES-256-GCM) en `identity_photos`, nunca a Cloudinary. Se borran al aprobar, rechazar o
+  retirar; los borradores, a las 24 h; los casos sin revisar, a los 30 días. Los respaldos de la base conservan la
+  copia cifrada hasta que rotan.
+- Nadie revisa su propio caso, y cada foto vista por soporte queda en el log.
+
+**Para encenderla:**
+1. Un abogado aprueba `SHOTRA_IDENTITY_CONSENT` (app, `src/legal/shotra-legal.ts`). Con el texto final, cambiar la
+   versión ahí y en `IDENTITY_CONSENT_VERSION` (`src/identity/identity.ts`).
+2. La autorización general dice «No solicitamos datos sensibles»: ajustarla en la app y en la landing, con versión nueva.
+3. En el servidor: `SHOTRA_IDENTITY_ENABLED=true` y `SHOTRA_IDENTITY_KEY` (`openssl rand -hex 32`) en el `.env` y en
+   el compose, y recrear el contenedor.
+
 ## Sistema de comisiones (monetización)
 
 SHOTRA cobra una **comisión de intermediación al ofertante** por cada servicio

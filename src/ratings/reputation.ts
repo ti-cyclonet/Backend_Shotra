@@ -85,13 +85,14 @@ export async function recomputeReputation(prisma: PrismaService, profileId: stri
   });
 }
 
-/** Campos de UserProfile necesarios para resumir la reputación de un ofertante. */
+/** Campos de UserProfile necesarios para resumir la reputación de un ofertante (y su insignia de identidad). */
 export const PROVIDER_REPUTATION_SELECT = {
   completedJobs: true,
   providerRating: true,
   providerRatingCount: true,
   providerRepeatRate: true,
   providerCriteria: true,
+  identityVerifiedAt: true,
 } as const;
 
 export const REQUESTER_REPUTATION_SELECT = {

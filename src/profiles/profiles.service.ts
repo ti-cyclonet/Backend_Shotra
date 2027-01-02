@@ -152,9 +152,11 @@ export class ProfilesService {
     });
     if (!profile) throw new NotFoundException('Perfil no encontrado');
 
+    // La insignia respalda un nombre: con otro nombre ya no vale
+    const renamed = dto.displayName !== undefined && dto.displayName !== profile.displayName;
     return this.prisma.userProfile.update({
       where: { id: profile.id },
-      data: dto,
+      data: { ...dto, ...(renamed ? { identityVerifiedAt: null } : {}) },
       include: { skills: { include: { category: true } } },
     });
   }

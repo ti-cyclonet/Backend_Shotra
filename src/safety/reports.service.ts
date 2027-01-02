@@ -5,7 +5,7 @@ import { supportUserIds } from '../contracts/disputes';
 import { ReportUserDto } from './dto/report-user.dto';
 import { MAX_REPORTS_PER_DAY, reportOrder } from './report-reasons';
 
-const PERSON = { select: { id: true, displayName: true, email: true, phone: true } };
+const PERSON = { select: { id: true, displayName: true, email: true, phone: true, identityVerifiedAt: true } };
 
 /** Reportes sobre una persona: los lee soporte. A la reportada nunca se le dice quién fue. */
 @Injectable()
