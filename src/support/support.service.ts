@@ -46,7 +46,7 @@ export class SupportService {
   /** Embudo de los últimos `days` días: dónde se pierden los trabajos. */
   async metrics(days: number, now = new Date()) {
     const since = new Date(now.getTime() - days * DAY_MS);
-    const [requests, completed, autoClosed, cancelled, openDisputes, awaiting, stale, commission, seriesActive, withPhoto, reports, blocks, openReports] = await Promise.all([
+    const [requests, completed, autoClosed, cancelled, openDisputes, awaiting, stale, commission, seriesActive, withPhoto, reports, blocks, openReports, pendingIdentities, verified] = await Promise.all([
       this.prisma.serviceRequest.findMany({
         where: { createdAt: { gte: since }, status: { not: 'DRAFT' } },
         select: { createdAt: true, alertedProviders: true, invitedProviderId: true, seriesId: true, contract: { select: { providerId: true } }, proposals: { select: { createdAt: true } }, questions: { select: { answer: true } } },
@@ -64,6 +64,8 @@ export class SupportService {
       this.prisma.userReport.count({ where: { createdAt: { gte: since } } }),
       this.prisma.userBlock.count({ where: { createdAt: { gte: since } } }),
       this.prisma.userReport.count({ where: { resolvedAt: null } }),
+      this.prisma.identityVerification.count({ where: { status: 'PENDING' } }),
+      this.prisma.userProfile.count({ where: { identityVerifiedAt: { not: null } } }),
     ]);
 
     // Al volver a publicar se renueva createdAt: solo cuentan las ofertas de esa publicación
@@ -98,7 +100,7 @@ export class SupportService {
       usersReported: reports,
       usersBlocked: blocks,
       commissionAccrued: commission._sum.commissionAmount ?? 0,
-      now: { openDisputes, openReports, awaitingConfirmation: awaiting, signedWithoutDelivery: stale },
+      now: { openDisputes, openReports, pendingIdentities, verifiedProviders: verified, awaitingConfirmation: awaiting, signedWithoutDelivery: stale },
     };
   }
 }

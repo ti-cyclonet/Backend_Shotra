@@ -1,8 +1,10 @@
-import { Body, Controller, ForbiddenException, Get, Param, Post, Query } from '@nestjs/common';
+import { Body, Controller, ForbiddenException, Get, Header, Param, Post, Query } from '@nestjs/common';
 import { IsIn, IsString, MaxLength, MinLength } from 'class-validator';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { ContractDisputesService } from '../contracts/contract-disputes.service';
 import { isSupportUser } from '../contracts/disputes';
+import { NoteDto, ResolveIdentityDto } from '../identity/dto/identity.dto';
+import { IdentityService } from '../identity/identity.service';
 import { ReportsService } from '../safety/reports.service';
 import { SupportService } from './support.service';
 
@@ -33,6 +35,7 @@ export class SupportController {
     private readonly support: SupportService,
     private readonly disputes: ContractDisputesService,
     private readonly reports: ReportsService,
+    private readonly identity: IdentityService,
   ) {}
 
   private assertSupport(user: any) {
@@ -75,5 +78,32 @@ export class SupportController {
   resolveReport(@CurrentUser() user: any, @Param('id') id: string, @Body() dto: ResolveReportDto) {
     this.assertSupport(user);
     return this.reports.resolve(user.userId, id, dto.outcome, dto.note);
+  }
+
+  /** Identidades por verificar */
+  @Get('identity')
+  listIdentities(@CurrentUser() user: any) {
+    this.assertSupport(user);
+    return this.identity.pending();
+  }
+
+  @Get('identity/:id/photos/:kind')
+  @Header('Cache-Control', 'no-store')
+  identityPhoto(@CurrentUser() user: any, @Param('id') id: string, @Param('kind') kind: string) {
+    this.assertSupport(user);
+    return this.identity.photo(user.userId, id, kind);
+  }
+
+  @Post('identity/:id/resolve')
+  resolveIdentity(@CurrentUser() user: any, @Param('id') id: string, @Body() dto: ResolveIdentityDto) {
+    this.assertSupport(user);
+    return this.identity.resolve(user.userId, id, dto.outcome, dto.note);
+  }
+
+  /** Quitar la insignia a una persona */
+  @Post('profiles/:profileId/identity/revoke')
+  revokeIdentity(@CurrentUser() user: any, @Param('profileId') profileId: string, @Body() dto: NoteDto) {
+    this.assertSupport(user);
+    return this.identity.revoke(user.userId, profileId, dto.note);
   }
 }

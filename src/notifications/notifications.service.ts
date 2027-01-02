@@ -25,7 +25,9 @@ type NotificationType =
   | 'SERIES_UPDATED'
   | 'SERVICE_REMINDER'
   | 'USER_REPORTED'
-  | 'REPORT_RESOLVED';
+  | 'REPORT_RESOLVED'
+  | 'IDENTITY_SUBMITTED'
+  | 'IDENTITY_RESOLVED';
 
 interface NotifyInput {
   profileId: string;
