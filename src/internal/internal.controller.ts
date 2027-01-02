@@ -4,6 +4,7 @@ import { Public } from '../auth/decorators/public.decorator';
 import { PrismaService } from '../prisma/prisma.service';
 import { DeliveredInput, MagentaBridgeService } from '../magenta/magenta-bridge.service';
 import { PortfolioService } from '../portfolio/portfolio.service';
+import { ecosystemMetrics } from './ecosystem-metrics';
 
 /** Compara la clave interna sin filtrar información por tiempo de respuesta. */
 function validKey(given: string | undefined): boolean {
@@ -78,5 +79,13 @@ export class InternalController {
         ? { code: c.code, status: c.status, signed: !!c.requesterSignedAt && !!c.providerSignedAt, completedAt: c.completedAt }
         : null,
     };
+  }
+
+  /** Uso y cifras de Shotra para el inicio de Authoriza. */
+  @Public()
+  @Get('metrics')
+  async metrics(@Headers('x-internal-key') key?: string) {
+    if (!validKey(key)) throw new UnauthorizedException();
+    return ecosystemMetrics(this.prisma);
   }
 }
